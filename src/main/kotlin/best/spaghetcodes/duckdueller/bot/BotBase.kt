@@ -49,6 +49,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         toggled = !toggled
     }
 
+    /** Used when switching bots, so the new bot keeps the on/off state of the old one. */
+    fun setToggled(on: Boolean) {
+        toggled = on
+    }
+
     private var attackedID = -1
 
     private var statKeys: Map<String, String> = mapOf("wins" to "", "losses" to "", "ws" to "")

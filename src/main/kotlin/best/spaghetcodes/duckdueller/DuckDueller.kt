@@ -34,9 +34,26 @@ class DuckDueller {
         var bot: BotBase? = null
 
         fun swapBot(b: BotBase) {
-            if (bot != null) MinecraftForge.EVENT_BUS.unregister(bot) // make sure to unregister the current bot
+            val old = bot
+            if (old === b) return
+            // Each bot has its own on/off switch: carry it over, or the new bot stays off and does nothing at all
+            // (no moving, no attacking, no queueing) after switching bots in the config while the bot is on.
+            val wasOn = old?.toggled() == true
+            if (old != null) {
+                if (wasOn) {
+                    best.spaghetcodes.duckdueller.bot.player.Movement.clearAll()
+                    best.spaghetcodes.duckdueller.bot.player.Mouse.stopLeftAC()
+                    best.spaghetcodes.duckdueller.bot.player.Mouse.stopTracking()
+                }
+                old.setToggled(false)
+                MinecraftForge.EVENT_BUS.unregister(old) // make sure to unregister the current bot
+            }
             bot = b
-            MinecraftForge.EVENT_BUS.register(bot) // register the new bot
+            MinecraftForge.EVENT_BUS.register(b) // register the new bot
+            if (wasOn) {
+                b.setToggled(true)
+                best.spaghetcodes.duckdueller.utils.ChatUtils.info("Switched bot to ${b.getName()} (still on)")
+            }
         }
     }
 

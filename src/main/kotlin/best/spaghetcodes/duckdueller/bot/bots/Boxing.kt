@@ -58,6 +58,7 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
         TimeUtils.setTimeout(fun () {
             Movement.clearAll()
             Mouse.stopLeftAC()
+            Mouse.stopTracking()
             Combat.stopRandomStrafe()
             fishTimer?.cancel()
         }, RandomUtils.randomIntInRange(100, 300))
@@ -65,7 +66,6 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
 
     override fun onAttack() {
         tapping = true
-        ChatUtils.info("W-Tap")
         Combat.wTap(100)
         TimeUtils.setTimeout(fun () {
             tapping = false
