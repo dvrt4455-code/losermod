@@ -417,9 +417,13 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             val author = WebHook.buildAuthor("Duck Dueller - ${getName()}", "https://raw.githubusercontent.com/HumanDuck23/upload-stuff-here/main/duck_dueller.png")
             val thumbnail = WebHook.buildThumbnail("https://raw.githubusercontent.com/HumanDuck23/upload-stuff-here/main/duck_dueller.png")
 
-            WebHook.sendEmbed(
-                DuckDueller.config?.webhookURL!!,
-                WebHook.buildEmbed("Reconnected!", "The bot successfully reconnected!", JsonArray(), JsonObject(), author, thumbnail, 0x66ed8a))
+            // only when webhooks are switched on and a URL is set (an empty URL used to throw here and stop the
+            // rest of this handler, i.e. the auto-requeue / reconnect)
+            if (DuckDueller.config?.sendWebhookMessages == true && !DuckDueller.config?.webhookURL.isNullOrBlank()) {
+                WebHook.sendEmbed(
+                    DuckDueller.config?.webhookURL!!,
+                    WebHook.buildEmbed("Reconnected!", "The bot successfully reconnected!", JsonArray(), JsonObject(), author, thumbnail, 0x66ed8a))
+            }
 
 
             reconnectTimer?.cancel()
@@ -435,9 +439,13 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             val author = WebHook.buildAuthor("Duck Dueller - ${getName()}", "https://raw.githubusercontent.com/HumanDuck23/upload-stuff-here/main/duck_dueller.png")
             val thumbnail = WebHook.buildThumbnail("https://raw.githubusercontent.com/HumanDuck23/upload-stuff-here/main/duck_dueller.png")
 
-            WebHook.sendEmbed(
-                DuckDueller.config?.webhookURL!!,
-                WebHook.buildEmbed("Disconnected!", "The bot was disconnected! Attempting to reconnect...", JsonArray(), JsonObject(), author, thumbnail, 0xed6d66))
+            // only when webhooks are switched on and a URL is set (an empty URL used to throw here and stop the
+            // rest of this handler, i.e. the auto-requeue / reconnect)
+            if (DuckDueller.config?.sendWebhookMessages == true && !DuckDueller.config?.webhookURL.isNullOrBlank()) {
+                WebHook.sendEmbed(
+                    DuckDueller.config?.webhookURL!!,
+                    WebHook.buildEmbed("Disconnected!", "The bot was disconnected! Attempting to reconnect...", JsonArray(), JsonObject(), author, thumbnail, 0xed6d66))
+            }
 
             TimeUtils.setTimeout(fun () {
                 reconnectTimer = TimeUtils.setInterval(this::reconnect, 0, 30000)

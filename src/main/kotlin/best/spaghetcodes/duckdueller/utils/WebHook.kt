@@ -11,6 +11,7 @@ import javax.net.ssl.HttpsURLConnection
 object WebHook {
 
     fun sendEmbed(url: String, embed: JsonObject) {
+        if (url.isBlank()) return // no webhook set: send nothing
         val body = JsonObject()
         body.addProperty("content", "")
         body.addProperty("username", "Duck Dueller")
