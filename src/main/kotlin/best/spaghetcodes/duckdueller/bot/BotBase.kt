@@ -68,6 +68,9 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     private var calledFoundOpponent = false
 
     protected var combo = 0
+    /** Hits we landed this game (boxing: first to 100 wins). */
+    var hitsLanded = 0
+        private set
     protected var opponentCombo = 0
     protected var ticksSinceHit = 0
 
@@ -158,6 +161,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                             if (entity.entityId == attackedID) {
                                 attackedID = -1
                                 onAttack()
+                                hitsLanded++
                                 combo++
                                 opponentCombo = 0
                                 ticksSinceHit = 0
@@ -291,7 +295,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
         registerPacketListener()
         if (toggled) {
             if (StateManager.state == StateManager.States.PLAYING && opponent != null) {
-                best.spaghetcodes.duckdueller.bot.features.ThrowMatch.tick(opponent!!)
+                best.spaghetcodes.duckdueller.bot.features.ThrowMatch.tick(opponent!!, if (this is best.spaghetcodes.duckdueller.bot.bots.Boxing) hitsLanded else -1)
             }
             onTick()
             // debug log: once per game tick (the event fires at the start and the end of every tick)
@@ -463,6 +467,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             }, quickRefresh)
 
             best.spaghetcodes.duckdueller.bot.features.ThrowMatch.reset()
+            hitsLanded = 0
             DebugLog.startGame()
             onGameStart()
         }

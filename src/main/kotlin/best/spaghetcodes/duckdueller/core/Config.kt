@@ -68,6 +68,16 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     var throwHp = 4
 
     @Property(
+        type = PropertyType.SLIDER,
+        name = "Boxing: Throw At Hits",
+        description = "Boxing has no health loss (first to 100 hits wins), so there the bot stops attacking once it has landed this many hits. Uses the Throw When Opponent Low switch.",
+        category = "General",
+        min = 10,
+        max = 99
+    )
+    var throwBoxingHits = 85
+
+    @Property(
         type = PropertyType.SWITCH,
         name = "Show Win/Loss Counter",
         description = "Show this session's and all time wins and losses in the top left corner.",
