@@ -652,6 +652,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun joinGame(second: Boolean = false) {
+        if (DuckDueller.config?.autoQueue == false) return // "Auto Queue" is off: never queue by itself
         if (toggled() && StateManager.state != StateManager.States.PLAYING && !StateManager.gameFull) {
             if (StateManager.state == StateManager.States.GAME) {
                 val paper = DuckDueller.config?.paperRequeue == true && Inventory.setInvItem("paper")

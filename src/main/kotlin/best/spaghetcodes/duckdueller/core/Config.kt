@@ -266,6 +266,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
      */
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Auto Queue",
+        description = "Let the bot queue by itself (when toggled on, after a game, and when no game starts). Off: it never queues on its own; you queue and it still plays the games.",
+        category = "Auto Requeue",
+    )
+    var autoQueue = true
+
+    @Property(
         type = PropertyType.NUMBER,
         name = "Auto Requeue Delay",
         description = "How long to wait after a game before re-queueing",
