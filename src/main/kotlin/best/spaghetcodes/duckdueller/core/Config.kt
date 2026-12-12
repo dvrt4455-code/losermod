@@ -20,7 +20,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         name = "Current Bot",
         description = "The bot you want to use",
         category = "General",
-        options = ["Sumo", "Boxing", "Classic", "OP", "Combo", "Bed Wars"]
+        options = ["Sumo", "Boxing", "Classic", "OP", "Combo"]
     )
     val currentBot = 0
 
@@ -276,43 +276,6 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
      */
 
     @Property(
-        type = PropertyType.SELECTOR,
-        name = "Bed Wars Mode",
-        description = "Which Bed Wars mode the Bed Wars bot queues for.",
-        category = "Bed Wars",
-        options = ["Solos", "Doubles", "3v3v3v3", "4v4v4v4"]
-    )
-    var bedwarsMode = 0
-
-    @Property(
-        type = PropertyType.SLIDER,
-        name = "Iron Before Leaving Base",
-        description = "How much iron to collect at the start before buying and going for a bed.",
-        category = "Bed Wars",
-        min = 8,
-        max = 64
-    )
-    var bedwarsIron = 28
-
-    @Property(
-        type = PropertyType.SLIDER,
-        name = "Iron After Respawning",
-        description = "How much iron to collect after a respawn before buying wool and going again.",
-        category = "Bed Wars",
-        min = 0,
-        max = 48
-    )
-    var bedwarsRespawnIron = 12
-
-    @Property(
-        type = PropertyType.SWITCH,
-        name = "Fight Nearby Enemies",
-        description = "Stop what it's doing to fight enemies that come close.",
-        category = "Bed Wars",
-    )
-    var bedwarsFight = true
-
-    @Property(
         type = PropertyType.SWITCH,
         name = "Hubber",
         description = "When a match begins, leave it with /hub after the time set below (only once the match has actually started). Then queue again if Auto Queue is on.",
@@ -499,7 +462,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     )
     val boxingFish = false
 
-    val bots = mapOf(0 to Sumo(), 1 to Boxing(), 2 to Classic(), 3 to OP(), 4 to Combo(), 5 to Bedwars())
+    val bots = mapOf(0 to Sumo(), 1 to Boxing(), 2 to Classic(), 3 to OP(), 4 to Combo())
 
     init {
         addDependency("webhookURL", "sendWebhookMessages")
