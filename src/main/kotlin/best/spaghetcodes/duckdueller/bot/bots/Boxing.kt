@@ -3,6 +3,7 @@ package best.spaghetcodes.duckdueller.bot.bots
 import best.spaghetcodes.duckdueller.DuckDueller
 import best.spaghetcodes.duckdueller.bot.BotBase
 import best.spaghetcodes.duckdueller.bot.StateManager
+import best.spaghetcodes.duckdueller.bot.features.MeleeBrain
 import best.spaghetcodes.duckdueller.bot.features.MovePriority
 import best.spaghetcodes.duckdueller.bot.player.Combat
 import best.spaghetcodes.duckdueller.bot.player.Inventory
@@ -34,6 +35,7 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
     private var fishTimer: Timer? = null
 
     override fun onGameStart() {
+        MeleeBrain.newMatch() // this match's style: reaction speed, how long it holds a strafe, tap chances
         Movement.startSprinting()
         Movement.startForward()
         if (DuckDueller.config?.boxingFish == true) {
@@ -65,11 +67,25 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
     }
 
     override fun onAttack() {
-        tapping = true
-        Combat.wTap(100)
-        TimeUtils.setTimeout(fun () {
-            tapping = false
-        }, 100)
+        // w-tap most hits (length varies), sometimes a quick s-tap instead, sometimes neither
+        val r = RandomUtils.randomDoubleInRange(0.0, 1.0)
+        if (r < MeleeBrain.wTapChance) {
+            val t = RandomUtils.randomIntInRange(65, 150)
+            Combat.wTap(t)
+            tapping = true
+            TimeUtils.setTimeout(fun () {
+                tapping = false
+            }, t)
+        } else if (r < MeleeBrain.wTapChance + 0.08) {
+            val t = RandomUtils.randomIntInRange(50, 90)
+            Movement.stopForward()
+            Combat.sTap(t)
+            tapping = true
+            TimeUtils.setTimeout(fun () {
+                tapping = false
+                Movement.startForward()
+            }, t + RandomUtils.randomIntInRange(10, 40))
+        }
         if (combo >= 3) {
             Movement.clearLeftRight()
         }
@@ -108,7 +124,7 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
                 Movement.singleJump(RandomUtils.randomIntInRange(100, 150))
             }
 
-            if (distance < 1.5 || (distance < 2.7 && combo >= 1)) {
+            if (distance < 1.5 || (distance < MeleeBrain.comboStopDist && combo >= 1)) {
                 Movement.stopForward()
             } else {
                 if (!tapping) {
@@ -121,25 +137,14 @@ class Boxing : BotBase("/play duels_boxing_duel"), MovePriority {
             var randomStrafe = false
 
             if (!EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
-                if (distance in 15f..8f) {
-                    randomStrafe = true
-                } else {
-                    if (distance in 4f..8f) {
-                        if (EntityUtils.entityMovingLeft(mc.thePlayer, opponent()!!)) {
-                            movePriority[1] += 1
-                        } else {
-                            movePriority[0] += 1
-                        }
-                    } else if (distance < 4) {
-                        val rotations = EntityUtils.getRotations(opponent()!!, mc.thePlayer, false)
-                        if (rotations != null) {
-                            if (rotations[0] < 0) {
-                                movePriority[1] += 5
-                            } else {
-                                movePriority[0] += 5
-                            }
-                        }
-                    }
+                // Strafe away from their aim, but committed for a while: notice a change after a human reaction
+                // time (and not always), with the odd pause or fake. Further out, hold planned steps instead of
+                // the original's new random key every tick.
+                val preferred = if (distance < 8) MeleeBrain.awayFromTheirAim(mc.thePlayer, opponent()!!) else 0
+                when (MeleeBrain.strafe(mc.thePlayer, preferred, distance < 8)) {
+                    -1 -> movePriority[0] += 5
+                    1 -> movePriority[1] += 5
+                    else -> clear = true
                 }
             } else {
                 // runner

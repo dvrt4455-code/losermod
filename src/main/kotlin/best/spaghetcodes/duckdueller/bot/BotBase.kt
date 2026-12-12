@@ -81,6 +81,10 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     private var lastOpponentName = ""
 
     private var calledGameEnd = false
+    /** Counts matches, so a Hubber timer from an earlier match does nothing. */
+    private var matchNumber = 0
+    /** Hubber sent /hub: answer an "Are you sure?" until this time. */
+    private var hubberConfirmUntil = 0L
 
     fun opponent() = opponent
 
@@ -350,7 +354,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             }
 
             if (unformatted.contains("Are you sure? Type /lobby again")) {
-                leaveGame()
+                if (System.currentTimeMillis() < hubberConfirmUntil) {
+                    hubberConfirmUntil = 0L
+                    ChatUtils.sendAsPlayer("/hub") // Hubber: yes, leave
+                } else {
+                    leaveGame()
+                }
             }
 
             if (unformatted.contains("Opponent:")) {
@@ -440,6 +449,22 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Private Methods
      ********/
 
+    /** Hubber: 20s into the match, leave with /hub (only if that same match is still going). */
+    private fun hubberLeave(match: Int) {
+        if (!toggled() || DuckDueller.config?.hubber != true) return
+        if (match != matchNumber || StateManager.state != StateManager.States.PLAYING || calledGameEnd) return
+        ChatUtils.info("Hubber: leaving the match")
+        DebugLog.event("hubber: /hub 20s into the match")
+        hubberConfirmUntil = System.currentTimeMillis() + 5000
+        ChatUtils.sendAsPlayer("/hub")
+        // the match won't end normally for us: stop fighting and clean up like at a game end
+        best.spaghetcodes.duckdueller.bot.features.ThrowMatch.reset()
+        calledGameEnd = true
+        onGameEnd()
+        resetVars()
+        TimeUtils.setTimeout(fun () { joinGame() }, RandomUtils.randomIntInRange(4000, 6000))
+    }
+
     private fun resetVars() {
         playersSent.clear()
         playersQuit.clear()
@@ -468,6 +493,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
             best.spaghetcodes.duckdueller.bot.features.ThrowMatch.reset()
             hitsLanded = 0
+            matchNumber++
+            if (DuckDueller.config?.hubber == true) {
+                val thisMatch = matchNumber
+                TimeUtils.setTimeout(fun () { hubberLeave(thisMatch) }, 20000)
+            }
             DebugLog.startGame()
             onGameStart()
         }
