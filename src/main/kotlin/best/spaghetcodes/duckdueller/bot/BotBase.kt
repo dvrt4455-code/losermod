@@ -39,7 +39,7 @@ import kotlin.concurrent.thread
  * @param queueCommand Command to join a new game
  * @param quickRefresh MS for which to quickly refresh opponent entity
  */
-open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
+open class BotBase(open val queueCommand: String, val quickRefresh: Int = 10000) {
 
     protected val mc = Minecraft.getMinecraft()
 
@@ -87,6 +87,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     private var hubberConfirmUntil = 0L
 
     fun opponent() = opponent
+
+    /** Set the opponent directly (Bed Wars picks the nearest enemy every tick itself). */
+    protected fun forceOpponent(e: EntityPlayer?) {
+        opponent = e
+    }
 
     /********
      * Methods to override
@@ -137,6 +142,25 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Called when the opponent entity is found
      */
     protected open fun onFoundOpponent() {}
+
+    /** Other modes (Bed Wars) start and end the game with different messages than duels. */
+    protected open fun isGameStartMessage(text: String): Boolean = false
+    protected open fun isGameEndMessage(text: String): Boolean = false
+
+    /** Which player to fight (duels: the only other player; Bed Wars: the nearest enemy). */
+    protected open fun findOpponent(): EntityPlayer? = EntityUtils.getOpponentEntity()
+
+    /** False while the bot must not queue by itself. */
+    protected open fun canAutoQueue(): Boolean = true
+
+    /** End the game from the bot's side (e.g. eliminated in Bed Wars while the game goes on). */
+    protected fun endGameNow() {
+        if (!calledGameEnd) {
+            calledGameEnd = true
+            StateManager.state = StateManager.States.GAME
+            gameEnd()
+        }
+    }
 
     /**
      * Called every tick
@@ -362,11 +386,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 }
             }
 
-            if (unformatted.contains("Opponent:")) {
+            if (unformatted.contains("Opponent:") || isGameStartMessage(unformatted)) {
                 gameStart()
             }
 
-            if (unformatted.contains("Accuracy") && !calledGameEnd) {
+            if ((unformatted.contains("Accuracy") || isGameEndMessage(unformatted)) && !calledGameEnd) {
                 calledGameEnd = true
                 gameEnd()
             }
@@ -535,7 +559,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     private fun bakery() {
         if (StateManager.state == StateManager.States.PLAYING) {
-            val entity = EntityUtils.getOpponentEntity()
+            val entity = findOpponent()
             if (entity != null) {
                 opponent = entity
                 lastOpponentName = opponent!!.displayNameString
@@ -702,6 +726,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun joinGame(second: Boolean = false) {
+        if (!canAutoQueue()) return // e.g. still in a Bed Wars game (dead and waiting to respawn)
         if (DuelSyncBridge.active()) return // DuelSync does the queueing
         if (DuckDueller.config?.autoQueue == false) return // "Auto Queue" is off: never queue by itself
         if (toggled() && StateManager.state != StateManager.States.PLAYING && !StateManager.gameFull) {

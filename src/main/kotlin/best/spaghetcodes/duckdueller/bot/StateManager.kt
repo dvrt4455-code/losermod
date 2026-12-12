@@ -22,15 +22,16 @@ object StateManager {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     fun onChat(ev: ClientChatReceivedEvent) {
         val unformatted = ev.message.unformattedText
-        if (unformatted.matches(Regex(".* has joined \\(./2\\)!"))) {
+        val joined = Regex(".* has joined \\((\\d+)/(\\d+)\\)!").matchEntire(unformatted)
+        if (joined != null) {
             state = States.GAME
-            if (unformatted.matches(Regex(".* has joined \\(2/2\\)!"))) {
+            if (joined.groupValues[1] == joined.groupValues[2]) {
                 gameFull = true
             }
-        } else if (unformatted.contains("Opponent:")) {
+        } else if (unformatted.contains("Opponent:") || unformatted.contains("Protect your bed and destroy the enemy beds")) {
             state = States.PLAYING
             gameStartedAt = System.currentTimeMillis()
-        } else if (unformatted.contains("Accuracy")) {
+        } else if (unformatted.contains("Accuracy") || unformatted.contains("1st Killer")) {
             state = States.GAME
             gameFull = false
             lastGameDuration = System.currentTimeMillis() - gameStartedAt
