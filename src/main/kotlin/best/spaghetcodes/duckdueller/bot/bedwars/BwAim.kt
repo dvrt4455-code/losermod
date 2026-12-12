@@ -28,7 +28,7 @@ object BwAim {
      * Turn toward the point by at most maxStep degrees this tick. Returns how far off we still are (degrees).
      */
     fun lookAt(target: Vec3, maxStep: Float = 35f): Float {
-        val p = mc.thePlayer ?: return 999f
+        if (mc.thePlayer == null) return 999f
         val want = anglesTo(target)
         return turnTo(want[0], want[1], maxStep)
     }
