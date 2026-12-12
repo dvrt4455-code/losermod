@@ -278,10 +278,20 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     @Property(
         type = PropertyType.SWITCH,
         name = "Hubber",
-        description = "When a match begins, leave it with /hub 20 seconds later (only once the match has actually started). Then queue again if Auto Queue is on.",
+        description = "When a match begins, leave it with /hub after the time set below (only once the match has actually started). Then queue again if Auto Queue is on.",
         category = "Auto Requeue",
     )
     var hubber = false
+
+    @Property(
+        type = PropertyType.SLIDER,
+        name = "Hubber Delay",
+        description = "Seconds after the match begins before Hubber leaves with /hub.",
+        category = "Auto Requeue",
+        min = 1,
+        max = 60
+    )
+    var hubberDelay = 20
 
     @Property(
         type = PropertyType.SWITCH,
@@ -463,6 +473,7 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
         addDependency("startMessage", "sendStartMessage")
         addDependency("startMessageDelay", "sendStartMessage")
 
+        addDependency("hubberDelay", "hubber")
         addDependency("dodgeWins", "enableDodging")
         addDependency("dodgeWS", "enableDodging")
         addDependency("dodgeWLR", "enableDodging")

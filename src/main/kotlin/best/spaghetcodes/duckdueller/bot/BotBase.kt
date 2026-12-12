@@ -380,7 +380,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                 TimeUtils.setTimeout(this::joinGame, RandomUtils.randomIntInRange(6000, 8000))
             }
 
-            if (unformatted.contains("Woah there, slow down!") && DuckDueller.config?.strictDodging == true) {
+            if (unformatted.contains("Woah there, slow down!") && DuckDueller.config?.strictDodging == true && !DuelSyncBridge.active()) {
                 disconnect()
                 TimeUtils.setTimeout(this::reconnect, RandomUtils.randomIntInRange(4000, 5000))
             }
@@ -449,12 +449,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
      * Private Methods
      ********/
 
-    /** Hubber: 20s into the match, leave with /hub (only if that same match is still going). */
+    /** Hubber: the set number of seconds into the match, leave with /hub (only if that same match is still going). */
     private fun hubberLeave(match: Int) {
         if (!toggled() || DuckDueller.config?.hubber != true) return
         if (match != matchNumber || StateManager.state != StateManager.States.PLAYING || calledGameEnd) return
         ChatUtils.info("Hubber: leaving the match")
-        DebugLog.event("hubber: /hub 20s into the match")
+        DebugLog.event("hubber: /hub ${DuckDueller.config?.hubberDelay ?: 20}s into the match")
         hubberConfirmUntil = System.currentTimeMillis() + 5000
         ChatUtils.sendAsPlayer("/hub")
         // the match won't end normally for us: stop fighting and clean up like at a game end
@@ -496,7 +496,8 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
             matchNumber++
             if (DuckDueller.config?.hubber == true) {
                 val thisMatch = matchNumber
-                TimeUtils.setTimeout(fun () { hubberLeave(thisMatch) }, 20000)
+                val delayMs = 1000 * (DuckDueller.config?.hubberDelay ?: 20).coerceIn(1, 60)
+                TimeUtils.setTimeout(fun () { hubberLeave(thisMatch) }, delayMs)
             }
             DebugLog.startGame()
             onGameStart()
@@ -684,6 +685,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun leaveGame() {
+        if (DuelSyncBridge.active()) return // DuelSync decides when to leave
         if (toggled() && StateManager.state != StateManager.States.PLAYING) {
             TimeUtils.setTimeout(fun () {
                 ChatUtils.sendAsPlayer("/l")
@@ -692,6 +694,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun joinGame(second: Boolean = false) {
+        if (DuelSyncBridge.active()) return // DuelSync does the queueing
         if (DuckDueller.config?.autoQueue == false) return // "Auto Queue" is off: never queue by itself
         if (toggled() && StateManager.state != StateManager.States.PLAYING && !StateManager.gameFull) {
             if (StateManager.state == StateManager.States.GAME) {
@@ -723,6 +726,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun disconnect() {
+        if (DuelSyncBridge.active()) return // DuelSync reconnects on its own
         if (mc.theWorld != null) {
             mc.addScheduledTask(fun () {
                 mc.theWorld.sendQuittingDisconnectingPacket()
@@ -733,6 +737,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun reconnect() {
+        if (DuelSyncBridge.active()) return // DuelSync reconnects on its own
         if (mc.theWorld == null) {
             if (mc.currentScreen is GuiMultiplayer) {
                 mc.addScheduledTask(fun () {
