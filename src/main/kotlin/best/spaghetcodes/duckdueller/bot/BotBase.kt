@@ -350,6 +350,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
             // The "No stats found, dodging..." check that used to run here is removed: it never dodges for that.
             if (unformatted.contains("The game starts in 1 second!")) {
+                LobbyMovement.stop()
                 beforeStart()
             }
 
@@ -487,6 +488,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
 
     private fun gameStart() {
         if (toggled()) {
+            LobbyMovement.stop()
             if (DuckDueller.config?.sendStartMessage == true) {
                 TimeUtils.setTimeout(fun () {
                     ChatUtils.sendAsPlayer("/ac " + (DuckDueller.config?.startMessage ?: "glhf!"))
@@ -573,6 +575,11 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (!playersSent.contains(player)) { // don't send the same player twice
                             if (mc.thePlayer != null) {
                                 if (player == mc.thePlayer.displayNameString) { // if the player is the bot
+                                    // move about randomly while waiting for the match (Sumo has its own)
+                                    if (DuckDueller.config?.lobbyMovement == true && !DuelSyncBridge.active() &&
+                                        this !is best.spaghetcodes.duckdueller.bot.bots.Sumo) {
+                                        mc.addScheduledTask { LobbyMovement.wander() }
+                                    }
                                     onJoinGame()
                                 } else {
                                     val stats = HttpUtils.getPlayerStats(uuid) ?: return@thread
@@ -693,6 +700,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     }
 
     private fun leaveGame() {
+        LobbyMovement.stop()
         if (DuelSyncBridge.active()) return // DuelSync decides when to leave
         if (toggled() && StateManager.state != StateManager.States.PLAYING) {
             TimeUtils.setTimeout(fun () {
