@@ -134,6 +134,25 @@ object LobbyMovement {
         }, RandomUtils.randomIntInRange(500, 900), RandomUtils.randomIntInRange(200, 500)))
     }
 
+    /**
+     * Start wandering as soon as we're in a game's waiting area: the "X has joined (n/2)!" chat line (ours
+     * or the opponent's). (Waiting for the stats lookup of our own name, as before, often never happened.)
+     */
+    @SubscribeEvent
+    fun onChat(ev: net.minecraftforge.client.event.ClientChatReceivedEvent) {
+        val msg = ev.message.unformattedText
+        if (msg.contains("The game starts in 1 second!") || msg.contains("Opponent:")) {
+            if (wandering) stop()
+            return
+        }
+        if (!msg.matches(Regex(".* has joined \\(./\\d+\\)!"))) return
+        val bot = DuckDueller.bot ?: return
+        if (!bot.toggled() || DuckDueller.config?.lobbyMovement != true) return
+        if (bot is best.spaghetcodes.duckdueller.bot.bots.Sumo) return // Sumo has its own
+        if (wandering) return
+        DuckDueller.mc.addScheduledTask { if (StateManager.state != StateManager.States.PLAYING) wander() }
+    }
+
     @SubscribeEvent
     fun onTick(ev: ClientTickEvent) {
         if (ev.phase == net.minecraftforge.fml.common.gameevent.TickEvent.Phase.START && wandering) {

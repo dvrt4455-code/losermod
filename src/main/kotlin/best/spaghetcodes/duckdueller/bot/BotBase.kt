@@ -575,11 +575,6 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                         if (!playersSent.contains(player)) { // don't send the same player twice
                             if (mc.thePlayer != null) {
                                 if (player == mc.thePlayer.displayNameString) { // if the player is the bot
-                                    // move about randomly while waiting for the match (Sumo has its own)
-                                    if (DuckDueller.config?.lobbyMovement == true && !DuelSyncBridge.active() &&
-                                        this !is best.spaghetcodes.duckdueller.bot.bots.Sumo) {
-                                        mc.addScheduledTask { LobbyMovement.wander() }
-                                    }
                                     onJoinGame()
                                 } else {
                                     val stats = HttpUtils.getPlayerStats(uuid) ?: return@thread
