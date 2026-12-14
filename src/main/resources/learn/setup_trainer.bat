@@ -18,7 +18,8 @@ if errorlevel 1 (echo Could not make the venv folder. & pause & exit /b 1)
 venv\Scripts\python -m pip install --upgrade pip
 venv\Scripts\python -m pip install numpy
 echo Installing PyTorch with NVIDIA GPU support...
-venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu124
+venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+if errorlevel 1 venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
 if errorlevel 1 (
   echo GPU version failed, installing the normal version instead...
   venv\Scripts\python -m pip install torch
