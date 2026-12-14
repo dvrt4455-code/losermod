@@ -38,7 +38,7 @@ FIRST_MODEL_MATCHES = 50      # matches recorded before the first model
 RETRAIN_EVERY = 40            # new matches before training again
 TEST_GAMES = 30               # games a new model plays before it's judged
 BASELINE_GAMES = 60           # recent games of the kept model it's compared with
-MIN_ROWS = 15000              # usable ticks needed to train
+MIN_ROWS = 8000               # usable ticks needed to train
 N_FEATURES = 18
 SNAP_COLS = ["x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block"]
 
@@ -128,23 +128,28 @@ def read_match(path):
     return cols, result
 
 
-def match_samples(cols, result):
-    """Training rows from one match: the human (h_*) is the subject, the bot (b_*) the one they fight."""
+def match_samples(cols, result, delay=0):
+    """Training rows from one match: the human (h_*) is the subject, the bot (b_*) the one they fight.
+
+    delay: the human reacts to where they SAW the bot - on their screen the bot is a few ticks behind (their ping,
+    plus their reaction time). Copying them against the bot's real position teaches "aim lags behind the target":
+    so they're paired with the bot as it was `delay` ticks earlier (the trainer finds the delay that explains them best).
+    """
     tick = cols["tick"]
     n = len(tick)
-    # windows t-4 .. t+2 must be consecutive ticks
-    idx = np.arange(4, n - 2)
+    # windows t-4-delay .. t+2 must be consecutive ticks
+    idx = np.arange(4 + delay, n - 2)
     ok = np.ones(len(idx), dtype=bool)
-    for k in range(-4, 2):
+    for k in range(-4 - delay, 2):
         ok &= (tick[idx + k + 1] - tick[idx + k]) == 1
     idx = idx[ok]
     if len(idx) == 0:
         return None
 
-    def hist(prefix):
-        return {c: np.stack([cols[prefix + c][idx - k] for k in range(5)], axis=1) for c in SNAP_COLS}
+    def hist(prefix, back=0):
+        return {c: np.stack([cols[prefix + c][idx - back - k] for k in range(5)], axis=1) for c in SNAP_COLS}
 
-    s, t = hist("h_"), hist("b_")
+    s, t = hist("h_"), hist("b_", delay)
     # ticks since the human's last swing
     since_all = np.zeros(n)
     last = -100
@@ -173,17 +178,25 @@ def match_samples(cols, result):
     return f[keep], y[keep], w[keep], raw, np.where(keep)[0]
 
 
-def load_all():
+def read_all():
     files = sorted(glob.glob(os.path.join(REC, "match-*.csv")))[-3000:]
-    X, Y, W, raws = [], [], [], []
+    out = []
     for p in files:
         try:
             m = read_match(p)
         except OSError:
             continue
-        if m is None:
-            continue
-        r = match_samples(*m)
+        if m is not None:
+            out.append(m)
+    return out
+
+
+def load_all(matches=None, delay=0):
+    if matches is None:
+        matches = read_all()
+    X, Y, W, raws = [], [], [], []
+    for m in matches:
+        r = match_samples(*m, delay=delay)
         if r is None or len(r[0]) == 0:
             continue
         X.append(r[0]); Y.append(r[1]); W.append(r[2]); raws.append((r[3], r[4]))
@@ -193,7 +206,7 @@ def load_all():
 
 
 # ---------------------------------------------------------------- training
-def train(X, Y, W, raws, version, hidden):
+def train(X, Y, W, raws, version, hidden, max_epochs=200, export=True):
     import torch
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(version)
@@ -222,7 +235,7 @@ def train(X, Y, W, raws, version, hidden):
 
     best, best_state, bad = 1e9, None, 0
     bs = 4096
-    for epoch in range(200):
+    for epoch in range(max_epochs):
         net.train()
         perm = torch.randperm(len(xt_), device=dev)
         for i in range(0, len(perm), bs):
@@ -242,6 +255,8 @@ def train(X, Y, W, raws, version, hidden):
             if bad >= 8:
                 break
     net.load_state_dict(best_state)
+    if not export:
+        return best
     net = net.cpu().eval()
     lin = [m for m in net if isinstance(m, torch.nn.Linear)]
     layers = [{"w": m.weight.detach().numpy().astype(float).tolist(), "b": m.bias.detach().numpy().astype(float).tolist()} for m in lin]
@@ -348,7 +363,18 @@ def step(st):
         return
     status(f"Training a new model on {n} matches...")
     log(f"training on {n} matches")
-    data = load_all()
+    matches = read_all()
+    # how far behind does each player see us? try a few delays, keep the one that explains their aim best
+    delay, best = 0, None
+    for d in (0, 2, 3, 4, 5, 6, 8):
+        dd = load_all(matches, d)
+        if dd is None or sum(len(x) for x in dd[0]) < MIN_ROWS:
+            continue
+        v_loss = train(*dd, version=999, hidden=64, max_epochs=25, export=False)
+        log(f"  reaction delay {d} ticks: fit {v_loss:.3f}")
+        if best is None or v_loss < best:
+            best, delay = v_loss, d
+    data = load_all(matches, delay)
     if data is None or sum(len(x) for x in data[0]) < MIN_ROWS:
         rows = 0 if data is None else sum(len(x) for x in data[0])
         log(f"not enough close-range fighting yet ({rows} ticks, need {MIN_ROWS})")
@@ -359,11 +385,12 @@ def step(st):
     hidden = [128, 256][v % 2]
     t0 = time.time()
     model = train(*data, version=v, hidden=hidden)
+    model["delay"] = delay
     name = f"v{v}"
     os.makedirs(MODELS, exist_ok=True)
     with open(os.path.join(MODELS, name + ".json"), "w") as fh:
         json.dump(model, fh)
-    log(f"trained {name} ({model['rows']} ticks, {hidden} wide, {time.time() - t0:.0f} s, val loss {model['val_loss']:.3f}); testing it")
+    log(f"trained {name} (reaction delay {delay} ticks, {model['rows']} ticks, {hidden} wide, {time.time() - t0:.0f} s, val loss {model['val_loss']:.3f}); testing it")
     st["next_version"] = v + 1
     st["trained_at_matches"] = n
     st["testing"] = name

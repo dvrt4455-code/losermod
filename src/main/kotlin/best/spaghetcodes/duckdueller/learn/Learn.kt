@@ -285,6 +285,8 @@ object Learn {
     }
 
     private var aimedTick = -1
+    private var noiseYaw = 0.0
+    private var noisePitch = 0.0
 
     /**
      * The model's camera turn for this tick (yaw, pitch in degrees), or null to use the normal aim: no model, too
@@ -303,8 +305,24 @@ object Learn {
         aimedTick = p.ticksExisted
         val o = n.run(f)
         val temp = (DuckDueller.config?.learnedAimRandomness ?: 100) / 100.0
-        val dyaw = (o[0] + exp(o[2].coerceIn(-5.0, 2.0)) * rng.nextGaussian() * temp) * 10.0
-        val dpitch = (o[1] + exp(o[3].coerceIn(-5.0, 2.0)) * rng.nextGaussian() * temp) * 10.0
+        // human wobble drifts (a hand doesn't shake randomly every 50 ms): smoothed noise, not fresh each tick
+        noiseYaw = 0.75 * noiseYaw + 0.66 * rng.nextGaussian()
+        noisePitch = 0.75 * noisePitch + 0.66 * rng.nextGaussian()
+        var dyaw = (o[0] + exp(o[2].coerceIn(-5.0, 2.0)) * noiseYaw * temp) * 10.0
+        var dpitch = (o[1] + exp(o[3].coerceIn(-5.0, 2.0)) * noisePitch * temp) * 10.0
+        // keep it on them: the model gives the human style of turning, but if that would leave the crosshair off
+        // their hitbox, pull most of the way back on (the first models copied human aim lagging behind and missed)
+        val h = f[2] * 6.0
+        val yawErr = f[0] * 30.0 - dyaw
+        val halfW = Math.toDegrees(atan2(0.4, h.coerceAtLeast(0.5)))
+        if (Math.abs(yawErr) > halfW) dyaw += Math.signum(yawErr) * (Math.abs(yawErr) - halfW) * 0.7
+        val eyeY = p.posY + 1.62
+        val o0 = oppHist[0]
+        val top = -Math.toDegrees(atan2(o0.y + 1.7 - eyeY, h.coerceAtLeast(0.5)))
+        val bottom = -Math.toDegrees(atan2(o0.y + 0.3 - eyeY, h.coerceAtLeast(0.5)))
+        val newPitch = p.rotationPitch + dpitch
+        if (newPitch < top) dpitch += (top - newPitch) * 0.7
+        else if (newPitch > bottom) dpitch += (bottom - newPitch) * 0.7
         return floatArrayOf(dyaw.coerceIn(-45.0, 45.0).toFloat(), dpitch.coerceIn(-30.0, 30.0).toFloat())
     }
 
