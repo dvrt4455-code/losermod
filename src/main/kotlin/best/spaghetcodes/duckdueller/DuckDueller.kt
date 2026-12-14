@@ -71,6 +71,9 @@ class DuckDueller {
         MinecraftForge.EVENT_BUS.register(LobbyMovement)
         MinecraftForge.EVENT_BUS.register(KeyBindings)
         MinecraftForge.EVENT_BUS.register(best.spaghetcodes.duckdueller.core.StatsHud)
+        MinecraftForge.EVENT_BUS.register(best.spaghetcodes.duckdueller.learn.Learn)
+        best.spaghetcodes.duckdueller.learn.Learn.installTrainerFiles()
+        best.spaghetcodes.duckdueller.learn.Learn.startTrainer()
 
         swapBot(config?.bots?.get(config?.currentBot ?: 0) ?: Sumo())
     }

@@ -270,6 +270,16 @@ object Mouse {
                 lastStepYaw = 0f
                 lastStepPitch = 0f
 
+                // a model learned from real players aims in melee range (none yet / too far: the normal aim below)
+                if (!_runningAway && !_usingPotion && !_usingProjectile) {
+                    val step = best.spaghetcodes.duckdueller.learn.Learn.aimStep()
+                    if (step != null) {
+                        DuckDueller.mc.thePlayer.rotationYaw += step[0]
+                        DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + step[1]).coerceIn(-90f, 90f)
+                        return
+                    }
+                }
+
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
                         maxRotH

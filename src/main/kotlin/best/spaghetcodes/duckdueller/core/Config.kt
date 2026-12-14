@@ -87,6 +87,40 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Record Matches For Learning",
+        description = "Save every match (the opponent's movement and aim, and who won) to config/losermod-learn/recordings for the trainer to learn from.",
+        category = "Learning",
+    )
+    var learnRecord = true
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Learned Aim",
+        description = "In melee range, aim with the model the trainer learned from real players (once there is one). Off: always the normal aim.",
+        category = "Learning",
+    )
+    var learnedAim = true
+
+    @Property(
+        type = PropertyType.SLIDER,
+        name = "Learned Aim Randomness",
+        description = "How much of the natural human wobble the learned aim keeps, in percent (100 = as the players it learned from).",
+        category = "Learning",
+        min = 0,
+        max = 200
+    )
+    var learnedAimRandomness = 100
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Start Trainer With Minecraft",
+        description = "Start the trainer in the background when the game starts (after you ran setup_trainer.bat once in config/losermod-learn).",
+        category = "Learning",
+    )
+    var learnAutoTrainer = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Debug Log",
         description = "Record every match to config/duckdueller-debug (rod / bow timings and anything that may look bot-like).",
         category = "General",

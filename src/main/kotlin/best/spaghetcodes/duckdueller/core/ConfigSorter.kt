@@ -8,6 +8,7 @@ class ConfigSorter : SortingBehavior() {
     private val items = arrayListOf(
         "General",
         "Combat",
+        "Learning",
         "Queue Dodging",
         "Auto Requeue",
         "AutoGG",

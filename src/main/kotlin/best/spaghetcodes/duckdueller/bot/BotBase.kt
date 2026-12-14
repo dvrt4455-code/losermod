@@ -219,6 +219,7 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
                                         loser = mc.thePlayer.displayNameString
                                         iWon = false
                                     }
+                                    best.spaghetcodes.duckdueller.learn.Learn.matchResult(iWon)
 
                                     ChatUtils.info(Session.getSession())
                                     DebugLog.endGame(if (iWon) "WON" else "LOST")
