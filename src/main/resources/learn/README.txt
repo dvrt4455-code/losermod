@@ -1,7 +1,8 @@
 losermod learning
 =================
 
-The bot records every match here (recordings/) - mainly the opponent, a real player: how they move and aim, and
+The bot records every match here (recordings/) - mainly the opponent, a real player: how they move and aim, what they
+hold and use (rod casts and hooks, bow shots, item switches, eating, potions, pearls), health on both sides, and
 who won. The trainer learns from that how humans aim and hands the bot a new model to try. After 30 games with it,
 the trainer keeps it if the bot did at least as well as before (hits landed vs taken, and wins), otherwise it goes
 back to the previous one. So it only keeps changes that helped.

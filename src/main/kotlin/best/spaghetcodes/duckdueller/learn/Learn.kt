@@ -44,7 +44,78 @@ object Learn {
 
     /** One tick of one player: what the features are built from. */
     class Snap(val x: Double, val y: Double, val z: Double, val yaw: Float, val pitch: Float,
-               val ground: Boolean, val hurt: Int, val swing: Boolean, val sprint: Boolean, val sneak: Boolean, val block: Boolean)
+               val ground: Boolean, val hurt: Int, val swing: Boolean, val sprint: Boolean, val sneak: Boolean, val block: Boolean,
+               // what they hold and do with it (recorded for learning rods, bows, switches, eating, timing)
+               val item: Int = 0, val use: Int = 0, val hp: Float = 0f,
+               val hook: Int = 0, val hookX: Double = 0.0, val hookY: Double = 0.0, val hookZ: Double = 0.0,
+               val arrow: Int = 0, val thrown: Int = 0)
+
+    /** Item kinds: 0 nothing, 1 sword, 2 rod, 3 bow, 4 golden apple, 5 potion, 6 other food, 7 block, 8 axe,
+     *  9 pickaxe, 10 ender pearl, 11 other. */
+    private fun itemKind(st: net.minecraft.item.ItemStack?): Int {
+        val it = st?.item ?: return 0
+        return when (it) {
+            is net.minecraft.item.ItemSword -> 1
+            is net.minecraft.item.ItemFishingRod -> 2
+            is net.minecraft.item.ItemBow -> 3
+            is net.minecraft.item.ItemAppleGold -> 4
+            is net.minecraft.item.ItemPotion -> 5
+            is net.minecraft.item.ItemFood -> 6
+            is net.minecraft.item.ItemBlock -> 7
+            is net.minecraft.item.ItemAxe -> 8
+            is net.minecraft.item.ItemPickaxe -> 9
+            is net.minecraft.item.ItemEnderPearl -> 10
+            else -> 11
+        }
+    }
+
+    /** This tick's rod hooks and newly appeared projectiles, per player. */
+    private val hooks = HashMap<EntityPlayer, net.minecraft.entity.projectile.EntityFishHook>()
+    private val seenProjectiles = HashSet<Int>()
+    private val shotArrow = HashSet<EntityPlayer>()
+    private val threw = HashMap<EntityPlayer, Int>() // 1 splash potion, 2 ender pearl, 3 snowball/egg
+
+    private fun scanEntities(players: List<EntityPlayer>) {
+        hooks.clear(); shotArrow.clear(); threw.clear()
+        val w = mc.theWorld ?: return
+        scan@ for (e in w.loadedEntityList) {
+            when (e) {
+                is net.minecraft.entity.projectile.EntityFishHook -> { val a = e.angler; if (a != null) hooks[a] = e }
+                is net.minecraft.entity.projectile.EntityArrow, is net.minecraft.entity.projectile.EntityThrowable -> {
+                    if (!seenProjectiles.add(e.entityId)) continue@scan
+                    if (e.ticksExisted > 3) continue@scan // was already there (we just came into range)
+                    // whose: the shooter if the game tells us, else whoever's eyes it came out of
+                    val owner: EntityPlayer? = (if (e is net.minecraft.entity.projectile.EntityArrow) e.shootingEntity as? EntityPlayer
+                        else (e as net.minecraft.entity.projectile.EntityThrowable).thrower as? EntityPlayer)
+                        ?: players.minByOrNull { it.getDistanceSq(e.posX, e.posY - it.eyeHeight, e.posZ) }
+                            ?.takeIf { it.getDistanceSq(e.posX, e.posY - it.eyeHeight, e.posZ) < 2.5 * 2.5 }
+                    if (owner == null) continue@scan
+                    when (e) {
+                        is net.minecraft.entity.projectile.EntityArrow -> shotArrow.add(owner)
+                        is net.minecraft.entity.projectile.EntityPotion -> threw[owner] = 1
+                        is net.minecraft.entity.item.EntityEnderPearl -> threw[owner] = 2
+                        else -> threw[owner] = 3
+                    }
+                }
+            }
+        }
+        if (seenProjectiles.size > 5000) seenProjectiles.clear()
+    }
+
+    private fun snapOf(e: EntityPlayer, other: EntityPlayer, swing: Boolean): Snap {
+        val h = hooks[e]
+        val hookState = when {
+            h == null -> 0
+            h.caughtEntity === other -> 3
+            h.caughtEntity != null -> 2
+            else -> 1
+        }
+        return Snap(px(e), py(e), pz(e), if (e === mc.thePlayer) e.rotationYaw else e.rotationYawHead, e.rotationPitch,
+            e.onGround, e.hurtTime, swing, e.isSprinting, e.isSneaking, e.isBlocking,
+            itemKind(e.heldItem), if (e.isUsingItem) e.itemInUseDuration.coerceAtLeast(1) else 0, e.health,
+            hookState, h?.posX ?: 0.0, h?.posY ?: 0.0, h?.posZ ?: 0.0,
+            if (e in shotArrow) 1 else 0, threw[e] ?: 0)
+    }
 
     // ------------------------------------------------------------------ capture (once per tick)
     private var capturedTick = -1
@@ -82,8 +153,9 @@ object Learn {
         oppSwingProg = o.swingProgressInt; oppSwingIn = o.isSwingInProgress
         if (sSw) selfLastSwing = tick
         if (oSw) oppLastSwing = tick
-        val s = Snap(p.posX, p.posY, p.posZ, p.rotationYaw, p.rotationPitch, p.onGround, p.hurtTime, sSw, p.isSprinting, p.isSneaking, p.isBlocking)
-        val t = Snap(px(o), py(o), pz(o), o.rotationYawHead, o.rotationPitch, o.onGround, o.hurtTime, oSw, o.isSprinting, o.isSneaking, o.isBlocking)
+        scanEntities(listOf(p, o))
+        val s = snapOf(p, o, sSw)
+        val t = snapOf(o, p, oSw)
         selfHist.add(0, s); if (selfHist.size > 8) selfHist.removeAt(8)
         oppHist.add(0, t); if (oppHist.size > 8) oppHist.removeAt(8)
         // hits (for the results): a fresh hurt animation, while close
@@ -244,9 +316,10 @@ object Learn {
     private var matchModel = "none"
     private var lastFlush = 0L
 
-    private fun snapCsv(s: Snap) = "%.3f,%.3f,%.3f,%.2f,%.2f,%d,%d,%d,%d,%d,%d".format(
+    private fun snapCsv(s: Snap) = "%.3f,%.3f,%.3f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%.2f,%.2f,%.2f,%d,%d".format(java.util.Locale.ROOT,
         s.x, s.y, s.z, s.yaw, s.pitch, if (s.ground) 1 else 0, s.hurt, if (s.swing) 1 else 0,
-        if (s.sprint) 1 else 0, if (s.sneak) 1 else 0, if (s.block) 1 else 0)
+        if (s.sprint) 1 else 0, if (s.sneak) 1 else 0, if (s.block) 1 else 0,
+        s.item, s.use, s.hp, s.hook, s.hookX, s.hookY, s.hookZ, s.arrow, s.thrown)
 
     private fun record(tick: Int, self: Snap, opp: Snap) {
         if (DuckDueller.config?.learnRecord == false) return
@@ -263,9 +336,10 @@ object Learn {
         recFile = File(d, name)
         hitsLanded = 0; hitsTaken = 0
         matchModel = modelName
-        val cols = listOf("x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block")
+        val cols = listOf("x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block",
+            "item", "use", "hp", "hook", "hookx", "hooky", "hookz", "arrow", "thrown")
         rows.setLength(0)
-        rows.append("# losermod-learn v1 model=").append(modelName).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
+        rows.append("# losermod-learn v2 model=").append(modelName).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
         rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append('\n')
         lastFlush = System.currentTimeMillis()
     }
