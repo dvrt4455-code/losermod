@@ -1,23 +1,32 @@
 """
-losermod trainer: learns how real players aim from the matches the bot records, and keeps a new model only if
-the bot does at least as well with it as with the one before.
+losermod trainer: learns from the real players the bot fights, and keeps what it learned only when the bot does at
+least as well with it as without.
+
+Three parts, each learned from the opponents (real players) in the recorded matches:
+  aim   how humans turn the camera in melee
+  move  how they move in a fight: forward / back, strafing, jumping, sprinting (spacing, pushing in, backing off)
+  rod   when they cast a rod, and how far they lead / how high they aim (from casts that hooked)
+All three see the same situation: distance, height, both players' movement, health, items, rods, hits and swings,
+the last 2 seconds of the fight (strafe switches, hits each way, closing speed) and the duel mode.
+
+By default it only learns from players who BEAT the bot (settings.json: "learn_from": "winners"; "all" = everyone).
 
 Runs on its own next to Minecraft (the mod starts it, or run start_trainer.bat). Every 30 s it:
-  1. checks the model being tested: after enough games with it, keeps it or switches back to the previous one;
-  2. when nothing is being tested and enough new matches came in, trains a new model on everything recorded so far
-     and hands it to the mod to test (active.json).
+  1. checks the part being tested: the mod picks the kept setup or the new one at random for each match, so both
+     meet the same kind of opponents at the same times; after enough games it keeps the better one;
+  2. when nothing is being tested and enough new matches came in, trains the next part (aim, move, rod in turn)
+     on everything recorded so far and hands it to the mod to test (active.json).
 
 Files (all in this folder):
   recordings/match-*.csv   one per match, written by the mod
-  results.csv              one line per match: model used, won, hits landed / taken
-  models/vN.json           the trained models
-  active.json              which model the mod uses ({"model": "v3"} or {"model": "none"} = the hand-written aim)
-  state.json               the trainer's bookkeeping (kept model, model being tested, history)
+  results.csv              one line per match: which parts were used, won, hits landed / taken
+  models/*.json            the trained parts
+  active.json              which parts the mod uses ({"aim": "aim-v3", "move": "none", "rod": "none"})
+  state.json               the trainer's bookkeeping (kept parts, part being tested, history)
   status.txt               what the trainer is doing, in plain words
 """
 import glob
 import json
-import math
 import os
 import random
 import socket
@@ -33,19 +42,25 @@ STATE = os.path.join(HERE, "state.json")
 ACTIVE = os.path.join(HERE, "active.json")
 RESULTS = os.path.join(HERE, "results.csv")
 STATUS = os.path.join(HERE, "status.txt")
+SETTINGS = os.path.join(HERE, "settings.json")
 
 FIRST_MODEL_MATCHES = 50      # matches recorded before the first model
 RETRAIN_EVERY = 40            # new matches before training again
-TEST_GAMES = 30               # games a new model plays before it's judged
-BASELINE_GAMES = 60           # recent games of the kept model it's compared with
-MIN_ROWS = 8000               # usable ticks needed to train
-N_FEATURES = 18
-SNAP_COLS = ["x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block"]
+TEST_GAMES = 30               # games a new part plays before it's judged
+MIN_ROWS = 8000               # usable ticks needed to train aim / move
+MIN_CASTS = 40                # rod casts needed to learn when to rod
+MIN_HIT_CASTS = 60            # rod casts that hooked, needed to learn rod aim
+PARTS = ["aim", "move", "rod"]
+HIST = 41                     # ticks of history the features look at (2 s)
+N_FEATURES = 37
+MODES = ["Classic", "OP", "Combo", "Boxing", "Sumo"]
+ROD_AIM_IDX = [2, 3, 4, 5, 6, 7, 8, 13, 14, 25, 30, 32, 33, 34, 35, 36]
+SNAP_COLS = ["x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "hp", "item", "hook"]
+DEFAULTS = {"hp": 20.0, "item": 1.0, "hook": 0.0, "swing": 0.0, "sprint": 0.0}
 
 
 def log(msg):
-    line = time.strftime("%H:%M:%S ") + msg
-    print(line, flush=True)
+    print(time.strftime("%H:%M:%S ") + msg, flush=True)
 
 
 def status(msg):
@@ -59,20 +74,20 @@ def status(msg):
 # ---------------------------------------------------------------- features (keep identical to Learn.kt)
 def wrap(a):
     v = np.mod(np.asarray(a, dtype=np.float64), 360.0)
-    v = np.where(v >= 180.0, v - 360.0, v)
-    return v
+    return np.where(v >= 180.0, v - 360.0, v)
 
 
-def features(s, t, since):
-    """s, t: dicts of arrays, each column shaped (n, 5): [:,0] = now, [:,1] = a tick ago, ...
-    since: (n,) ticks since the subject last started a swing. Returns (n, 18)."""
+def features(s, t, mode):
+    """s, t: dicts of arrays shaped (n, 41): [:, 0] = now, [:, 1] = a tick ago ... (subject s, the one they fight t).
+    mode: (n,) duel mode index (-1 = unknown). Returns (n, 37)."""
+    n = s["x"].shape[0]
+    f = np.zeros((n, N_FEATURES))
     ex, ey, ez = s["x"][:, 0], s["y"][:, 0] + 1.62, s["z"][:, 0]
     dx, dz = t["x"][:, 0] - ex, t["z"][:, 0] - ez
     dy = t["y"][:, 0] + 1.2 - ey
     h = np.maximum(np.sqrt(dx * dx + dz * dz), 1e-6)
     yaw_to = np.degrees(np.arctan2(dz, dx)) - 90.0
     pitch_to = -np.degrees(np.arctan2(dy, h))
-    f = np.zeros((len(ex), N_FEATURES))
     f[:, 0] = wrap(yaw_to - s["yaw"][:, 0]) / 30.0
     f[:, 1] = (pitch_to - s["pitch"][:, 0]) / 30.0
     f[:, 2] = h / 6.0
@@ -95,13 +110,36 @@ def features(s, t, since):
     f[:, 14] = t["ground"][:, 0]
     f[:, 15] = s["hurt"][:, 0] / 10.0
     f[:, 16] = t["hurt"][:, 0] / 10.0
-    f[:, 17] = np.clip(since, 0, 20) / 20.0
+    sw = s["swing"][:, :21] > 0.5
+    since = np.where(sw.any(1), sw.argmax(1), 20)
+    f[:, 17] = since / 20.0
+    f[:, 18] = s["hp"][:, 0] / 20.0
+    f[:, 19] = t["hp"][:, 0] / 20.0
+    f[:, 20] = (s["item"][:, 0] == 1)
+    f[:, 21] = (s["item"][:, 0] == 2)
+    f[:, 22] = (t["item"][:, 0] == 2) | (t["item"][:, 0] == 3)
+    f[:, 23] = (t["hook"][:, 0] == 3)
+    f[:, 24] = (s["hook"][:, 0] > 0)
+    # the last 2 seconds
+    tang = -(t["x"][:, :40] - t["x"][:, 1:41]) * rz[:, None] + (t["z"][:, :40] - t["z"][:, 1:41]) * rx[:, None]
+    f[:, 25] = tang[:, :20].mean(1) * 5.0
+    sg = np.where(tang > 0.03, 1, np.where(tang < -0.03, -1, 0))
+    f[:, 26] = (sg[:, :39] * sg[:, 1:40] == -1).sum(1) / 5.0
+    f[:, 27] = (t["hurt"][:, :40] > t["hurt"][:, 1:41]).sum(1) / 5.0
+    f[:, 28] = (s["hurt"][:, :40] > s["hurt"][:, 1:41]).sum(1) / 5.0
+    f[:, 29] = np.abs(wrap(s["yaw"][:, :20] - s["yaw"][:, 1:21])).mean(1) / 10.0
+    d20 = np.sqrt((t["x"][:, 20] - s["x"][:, 20]) ** 2 + (t["z"][:, 20] - s["z"][:, 20]) ** 2)
+    f[:, 30] = (h - d20) / 4.0
+    cast = (s["hook"][:, :40] > 0) & (s["hook"][:, 1:41] == 0)
+    f[:, 31] = np.where(cast.any(1), cast.argmax(1), 40) / 40.0
+    for i in range(5):
+        f[:, 32 + i] = (mode == i)
     return f
 
 
 # ---------------------------------------------------------------- reading the recordings
 def read_match(path):
-    rows, result, header = [], None, None
+    rows, result, header, mode = [], None, None, -1
     with open(path) as fh:
         for line in fh:
             line = line.strip()
@@ -111,6 +149,9 @@ def read_match(path):
                 result = line.split(",", 1)[1]
                 continue
             if line.startswith("#"):
+                for part in line.split():
+                    if part.startswith("bot=") and part[4:] in MODES:
+                        mode = MODES.index(part[4:])
                 continue
             if line.startswith("tick,"):
                 header = line.split(",")
@@ -119,63 +160,107 @@ def read_match(path):
                 rows.append([float(v) for v in line.split(",")])
             except ValueError:
                 pass
-    if header is None or len(rows) < 20:
+    if header is None:
         return None
     a = np.array([r for r in rows if len(r) == len(header)])
-    if len(a) < 20:
+    if len(a) < 60:
         return None
     cols = {name: a[:, i] for i, name in enumerate(header)}
+    for p in ("h_", "b_"):  # older recordings: no items / health / hooks
+        for c, v in DEFAULTS.items():
+            cols.setdefault(p + c, np.full(len(a), v))
+    tick = cols["tick"]
+    seg = np.zeros(len(a), dtype=int)
+    for i in range(1, len(a)):
+        seg[i] = seg[i - 1] if tick[i] - tick[i - 1] == 1 else i
+    cols["_seg"] = seg
+    cols["_mode"] = mode
     return cols, result
 
 
-def match_samples(cols, result, delay=0):
-    """Training rows from one match: the human (h_*) is the subject, the bot (b_*) the one they fight.
+def windows(cols, idx, prefix, back):
+    seg = cols["_seg"][idx]
+    I = np.maximum(idx[:, None] - back - np.arange(HIST)[None, :], seg[:, None])
+    return {c: cols[prefix + c][I] for c in SNAP_COLS}
 
-    delay: the human reacts to where they SAW the bot - on their screen the bot is a few ticks behind (their ping,
-    plus their reaction time). Copying them against the bot's real position teaches "aim lags behind the target":
-    so they're paired with the bot as it was `delay` ticks earlier (the trainer finds the delay that explains them best).
-    """
-    tick = cols["tick"]
-    n = len(tick)
-    # windows t-4-delay .. t+2 must be consecutive ticks
-    idx = np.arange(4 + delay, n - 2)
-    ok = np.ones(len(idx), dtype=bool)
-    for k in range(-4 - delay, 2):
-        ok &= (tick[idx + k + 1] - tick[idx + k]) == 1
-    idx = idx[ok]
-    if len(idx) == 0:
-        return None
 
-    def hist(prefix, back=0):
-        return {c: np.stack([cols[prefix + c][idx - back - k] for k in range(5)], axis=1) for c in SNAP_COLS}
+def match_rows(cols, delay):
+    """Rows (ticks) of one match where the human (h_*) is the subject, the bot (b_*) the target as the human saw it
+    `delay` ticks ago, with 2 ticks of future in the same unbroken stretch."""
+    n = len(cols["tick"])
+    seg = cols["_seg"]
+    idx = np.arange(0, n - 2)
+    idx = idx[(seg[idx + 2] == seg[idx]) & (idx - delay >= seg[idx])]
+    return idx
 
-    s, t = hist("h_"), hist("b_", delay)
-    # ticks since the human's last swing
-    since_all = np.zeros(n)
-    last = -100
-    for i in range(n):
-        if cols["h_swing"][i] > 0.5:
-            last = tick[i]
-        since_all[i] = tick[i] - last
-    f = features(s, t, since_all[idx])
-    # what they did next: the turn over the next two ticks (averaged: look updates arrive in bursts)
-    yaw, pitch = cols["h_yaw"], cols["h_pitch"]
-    dyaw = wrap(yaw[idx + 2] - yaw[idx]) / 2.0
-    dpitch = (pitch[idx + 2] - pitch[idx]) / 2.0
-    y = np.stack([dyaw / 10.0, dpitch / 10.0], axis=1)
 
-    # weights: more from players who won (the match, and the exchange around this moment)
+def match_weights(cols, result, idx):
     base = {"human": 1.5, "bot": 0.7}.get(result, 1.0)
     dist = np.sqrt((cols["h_x"] - cols["b_x"]) ** 2 + (cols["h_z"] - cols["b_z"]) ** 2)
-    rise_b = np.r_[0, (np.diff(cols["b_hurt"]) > 0) & (dist[1:] < 6)].astype(float)  # human landed a hit
-    rise_h = np.r_[0, (np.diff(cols["h_hurt"]) > 0) & (dist[1:] < 6)].astype(float)  # human got hit
+    rise_b = np.r_[0, (np.diff(cols["b_hurt"]) > 0) & (dist[1:] < 6)].astype(float)  # the human landed a hit
+    rise_h = np.r_[0, (np.diff(cols["h_hurt"]) > 0) & (dist[1:] < 6)].astype(float)  # the human got hit
     k = np.ones(81)
     trade = np.convolve(rise_b, k, "same") - np.convolve(rise_h, k, "same")
-    w = base * np.exp(0.25 * np.clip(trade[idx], -4, 4))
+    return base * np.exp(0.25 * np.clip(trade[idx], -4, 4))
 
-    keep = (f[:, 2] * 6.0 < 6.0) & (np.abs(f[:, 0] * 30.0) < 100.0) & (np.abs(dyaw) < 60) & (np.abs(dpitch) < 40)
-    raw = (s, t, since_all[idx])
-    return f[keep], y[keep], w[keep], raw, np.where(keep)[0]
+
+def learn_from():
+    """settings.json: "learn_from": "winners" (only players who beat the bot - the default) or "all"."""
+    try:
+        with open(SETTINGS) as fh:
+            return json.load(fh).get("learn_from", "winners")
+    except (OSError, ValueError):
+        return "winners"
+
+
+def build(matches, part, delay):
+    """Per match: features, labels, weights, and the raw windows (for the mod's check)."""
+    out = []
+    only_winners = learn_from() != "all"
+    for cols, result in matches:
+        if only_winners and result != "human":
+            continue  # only learn from players who beat the bot
+        idx = match_rows(cols, delay)
+        if len(idx) == 0:
+            continue
+        S, T = windows(cols, idx, "h_", 0), windows(cols, idx, "b_", delay)
+        mode = np.full(len(idx), cols["_mode"])
+        f = features(S, T, mode)
+        w = match_weights(cols, result, idx)
+        dist = f[:, 2] * 6.0
+        if part == "aim":
+            dyaw = wrap(cols["h_yaw"][idx + 2] - cols["h_yaw"][idx]) / 2.0
+            dpitch = (cols["h_pitch"][idx + 2] - cols["h_pitch"][idx]) / 2.0
+            y = np.stack([dyaw / 10.0, dpitch / 10.0], 1)
+            keep = (dist < 6) & (np.abs(f[:, 0] * 30) < 100) & (np.abs(dyaw) < 60) & (np.abs(dpitch) < 40) & (S["item"][:, 0] != 2)
+        elif part == "move":
+            yr = np.radians(cols["h_yaw"][idx])
+            vx = (cols["h_x"][idx + 2] - cols["h_x"][idx]) / 2.0
+            vz = (cols["h_z"][idx + 2] - cols["h_z"][idx]) / 2.0
+            vf = vx * -np.sin(yr) + vz * np.cos(yr)
+            vs = vx * np.cos(yr) + vz * np.sin(yr)          # + = left
+            fwd = np.where(vf > 0.07, 2, np.where(vf < -0.05, 0, 1))
+            side = np.where(vs > 0.05, 2, np.where(vs < -0.05, 0, 1))
+            jump = (cols["h_ground"][idx] > 0.5) & (cols["h_y"][idx + 1] - cols["h_y"][idx] > 0.25)
+            sprint = cols["h_sprint"][idx + 1] > 0.5
+            y = np.stack([fwd, side, jump, sprint], 1).astype(float)
+            # knockback moves them, not their keys: leave out the ticks right after a hit
+            keep = (dist < 10) & (cols["h_ground"][idx] > 0.5) & (cols["h_hurt"][idx + 1] < 5) & (cols["h_hurt"][idx] < 5)
+        else:  # rod: will they cast now (and did it hook)?
+            hook = cols["h_hook"]
+            has_rod = (hook > 0).any() or (cols["h_item"] == 2).any()
+            if not has_rod:
+                continue
+            cast_next = (hook[idx + 1] > 0) | (hook[idx + 2] > 0)
+            hit = np.array([(hook[i + 1:min(i + 27, len(hook))] == 3).any() for i in idx])
+            y = np.stack([cast_next.astype(float), hit.astype(float)], 1)
+            w = w * np.where(cast_next, np.where(hit, 2.0, 0.5), 1.0)
+            keep = (hook[idx] == 0) & (dist > 2) & (dist < 16)
+        if keep.sum() == 0:
+            continue
+        raw = ({c: S[c][keep] for c in SNAP_COLS}, {c: T[c][keep] for c in SNAP_COLS}, mode[keep])
+        out.append((f[keep], y[keep], w[keep], raw))
+    return out
 
 
 def read_all():
@@ -191,62 +276,61 @@ def read_all():
     return out
 
 
-def load_all(matches=None, delay=0):
-    if matches is None:
-        matches = read_all()
-    X, Y, W, raws = [], [], [], []
-    for m in matches:
-        r = match_samples(*m, delay=delay)
-        if r is None or len(r[0]) == 0:
-            continue
-        X.append(r[0]); Y.append(r[1]); W.append(r[2]); raws.append((r[3], r[4]))
-    if not X:
-        return None
-    return X, Y, W, raws
-
-
 # ---------------------------------------------------------------- training
-def train(X, Y, W, raws, version, hidden, max_epochs=200, export=True):
+def fit(X, Y, W, loss_kind, n_out, hidden, seed, max_epochs=200, cols=None):
+    """Trains one small network; returns (net as JSON, validation loss, run function, training data)."""
     import torch
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    torch.manual_seed(version)
-    np.random.seed(version)
-    # hold out ~10% of the matches to know when to stop
-    order = np.random.permutation(len(X))
+    torch.manual_seed(seed)
+    rs = np.random.RandomState(seed)
+    if cols is not None:
+        X = [x[:, cols] for x in X]
+    order = rs.permutation(len(X))
     n_val = max(1, len(X) // 10)
     val_m, tr_m = order[:n_val], order[n_val:]
-    xt = np.concatenate([X[i] for i in tr_m]); yt = np.concatenate([Y[i] for i in tr_m]); wt = np.concatenate([W[i] for i in tr_m])
-    xv = np.concatenate([X[i] for i in val_m]); yv = np.concatenate([Y[i] for i in val_m]); wv = np.concatenate([W[i] for i in val_m])
-    mean = xt.mean(0)
-    std = xt.std(0) + 1e-3
+    if len(tr_m) == 0:
+        tr_m = val_m
+    cat = lambda A, m: np.concatenate([A[i] for i in m])
+    xt, yt, wt = cat(X, tr_m), cat(Y, tr_m), cat(W, tr_m)
+    xv, yv, wv = cat(X, val_m), cat(Y, val_m), cat(W, val_m)
+    mean, std = xt.mean(0), xt.std(0) + 1e-3
     T = lambda a: torch.tensor(a, dtype=torch.float32, device=dev)
     xt_, yt_, wt_ = T((xt - mean) / std), T(yt), T(wt)
     xv_, yv_, wv_ = T((xv - mean) / std), T(yv), T(wv)
     net = torch.nn.Sequential(
-        torch.nn.Linear(N_FEATURES, hidden), torch.nn.ReLU(),
+        torch.nn.Linear(xt.shape[1], hidden), torch.nn.ReLU(),
         torch.nn.Linear(hidden, hidden), torch.nn.ReLU(),
-        torch.nn.Linear(hidden, 4)).to(dev)
-    opt = torch.optim.Adam(net.parameters(), lr=1e-3)
+        torch.nn.Linear(hidden, n_out)).to(dev)
+    opt = torch.optim.Adam(net.parameters(), lr=1e-3, weight_decay=1e-5)
+    ce = torch.nn.functional.cross_entropy
+    bce = torch.nn.functional.binary_cross_entropy_with_logits
 
-    def nll(out, y, w):
-        mu, logstd = out[:, :2], out[:, 2:].clamp(-5, 2)
-        l = (0.5 * ((y - mu) / logstd.exp()) ** 2 + logstd).sum(1)
+    def loss_fn(out, y, w):
+        if loss_kind == "gauss":
+            mu, logstd = out[:, :2], out[:, 2:].clamp(-5, 2)
+            l = (0.5 * ((y - mu) / logstd.exp()) ** 2 + logstd).sum(1)
+        elif loss_kind == "move":
+            l = (ce(out[:, 0:3], y[:, 0].long(), reduction="none") + ce(out[:, 3:6], y[:, 1].long(), reduction="none")
+                 + bce(out[:, 6], y[:, 2], reduction="none") + 0.5 * bce(out[:, 7], y[:, 3], reduction="none"))
+        elif loss_kind == "bce":
+            l = bce(out[:, 0], y[:, 0], reduction="none")
+        else:  # mse
+            l = ((out - y) ** 2).sum(1)
         return (l * w).sum() / w.sum()
 
     best, best_state, bad = 1e9, None, 0
     bs = 4096
-    for epoch in range(max_epochs):
+    for _ in range(max_epochs):
         net.train()
         perm = torch.randperm(len(xt_), device=dev)
         for i in range(0, len(perm), bs):
             b = perm[i:i + bs]
             opt.zero_grad()
-            loss = nll(net(xt_[b]), yt_[b], wt_[b])
-            loss.backward()
+            loss_fn(net(xt_[b]), yt_[b], wt_[b]).backward()
             opt.step()
         net.eval()
         with torch.no_grad():
-            v = nll(net(xv_), yv_, wv_).item()
+            v = loss_fn(net(xv_), yv_, wv_).item()
         if v < best - 1e-4:
             best, bad = v, 0
             best_state = {k: x.detach().clone() for k, x in net.state_dict().items()}
@@ -255,34 +339,103 @@ def train(X, Y, W, raws, version, hidden, max_epochs=200, export=True):
             if bad >= 8:
                 break
     net.load_state_dict(best_state)
-    if not export:
-        return best
     net = net.cpu().eval()
     lin = [m for m in net if isinstance(m, torch.nn.Linear)]
-    layers = [{"w": m.weight.detach().numpy().astype(float).tolist(), "b": m.bias.detach().numpy().astype(float).tolist()} for m in lin]
+    js = {"mean": mean.astype(float).tolist(), "std": std.astype(float).tolist(),
+          "layers": [{"w": m.weight.detach().numpy().astype(float).tolist(), "b": m.bias.detach().numpy().astype(float).tolist()} for m in lin]}
+    if cols is not None:
+        js["cols"] = list(cols)
 
     def run(f):
+        x = f[:, cols] if cols is not None else f
         with torch.no_grad():
-            return net(torch.tensor((f - mean) / std, dtype=torch.float32)).numpy()
+            return net(torch.tensor((x - mean) / std, dtype=torch.float32)).numpy()
 
-    # test cases the mod checks on load: raw situations -> features -> outputs
+    return js, best, run, (xt, yt)
+
+
+def pick_delay(matches):
+    """How far behind do players see us? The delay that explains their aim best."""
+    best, delay = None, 3
+    for d in (0, 2, 3, 4, 5, 6, 8):
+        data = build(matches, "aim", d)
+        if sum(len(x[0]) for x in data) < MIN_ROWS:
+            continue
+        _, v, _, _ = fit([x[0] for x in data], [x[1] for x in data], [x[2] for x in data], "gauss", 4, 64, 999, max_epochs=25)
+        log(f"  reaction delay {d} ticks: fit {v:.3f}")
+        if best is None or v < best:
+            best, delay = v, d
+    return delay
+
+
+def make_tests(data, runs):
     tests = []
     for _ in range(6):
-        mi = random.randrange(len(raws))
-        (s, t, since), kept = raws[mi]
-        if len(kept) == 0:
-            continue
-        j = int(random.choice(kept))
-        snap = lambda d: [[float(d[c][j, k]) for c in ["x", "y", "z", "yaw", "pitch", "ground", "hurt"]] for k in range(5)]
-        one_s = {c: s[c][j:j + 1] for c in SNAP_COLS}
-        one_t = {c: t[c][j:j + 1] for c in SNAP_COLS}
-        f = features(one_s, one_t, since[j:j + 1])[0]
-        tests.append({"s": snap(s), "t": snap(t), "since": int(since[j]), "f": f.tolist(), "out": run(f[None])[0].astype(float).tolist()})
-    return {"version": version, "hidden": hidden, "rows": int(len(xt)), "val_loss": best,
-            "mean": mean.astype(float).tolist(), "std": std.astype(float).tolist(), "layers": layers, "tests": tests}
+        S, T, mode = random.choice(data)[3]
+        j = random.randrange(len(mode))
+        snap = lambda d: [[float(d[c][j, k]) for c in SNAP_COLS] for k in range(HIST)]
+        one = lambda d: {c: d[c][j:j + 1] for c in SNAP_COLS}
+        f = features(one(S), one(T), mode[j:j + 1])
+        tests.append({"s": snap(S), "t": snap(T), "mode": int(mode[j]), "f": f[0].tolist(),
+                      "out": {k: r(f)[0].astype(float).tolist() for k, r in runs.items()}})
+    return tests
+
+
+def train_part(part, matches, version, delay):
+    """Trains one part; returns (model file contents, None), or (None, why) if there isn't enough material yet."""
+    data = build(matches, part, delay)
+    X, Y, W = [x[0] for x in data], [x[1] for x in data], [x[2] for x in data]
+    rows = sum(len(x) for x in X)
+    model = {"kind": part, "version": version, "delay": delay, "rows": int(rows), "nets": {}}
+    runs = {}
+    if part in ("aim", "move"):
+        if rows < MIN_ROWS:
+            return None, f"not enough fighting for {part} yet ({rows} ticks, need {MIN_ROWS})"
+        hidden = [128, 256][version % 2]
+        net, v, run, _ = fit(X, Y, W, "gauss" if part == "aim" else "move", 4 if part == "aim" else 8, hidden, version)
+        model["nets"]["main"] = net
+        runs["main"] = run
+        model["val_loss"] = v
+    else:
+        casts = int(sum(y[:, 0].sum() for y in Y) / 2) if Y else 0
+        if casts < MIN_CASTS:
+            return None, f"not enough rod casts yet ({casts}, need {MIN_CASTS})"
+        net, v, run, _ = fit(X, [y[:, :1] for y in Y], W, "bce", 1, 64, version)
+        # per tick: how often they really cast vs what the (success-weighted) net says - the mod scales by this
+        p = 1 / (1 + np.exp(-run(np.concatenate(X))[:, 0]))
+        model["rate_scale"] = float(np.concatenate(Y)[:, 0].mean() / max(p.mean(), 1e-6))
+        model["nets"]["cast"] = net
+        runs["cast"] = run
+        model["val_loss"] = v
+        # aim at the moment of casts that hooked: the angle off a straight line at them (lead, height)
+        ax, ay, aw = [], [], []
+        for cols, result in matches:
+            hook = cols["h_hook"]
+            c = np.where((hook[1:] > 0) & (hook[:-1] == 0))[0]  # the tick before the hook appeared
+            if len(c):
+                c = c[np.array([(hook[i + 1:i + 27] == 3).any() for i in c], dtype=bool)]
+            if len(c):
+                c = c[(c - delay >= cols["_seg"][c])]
+            if len(c) == 0:
+                continue
+            S, T = windows(cols, c, "h_", 0), windows(cols, c, "b_", delay)
+            f = features(S, T, np.full(len(c), cols["_mode"]))
+            ax.append(f); ay.append(np.stack([-f[:, 0] * 3.0, -f[:, 1] * 3.0], 1)); aw.append(np.ones(len(c)))
+        hits = sum(len(a) for a in ax)
+        if hits >= MIN_HIT_CASTS:
+            net2, _, run2, _ = fit(ax, ay, aw, "mse", 2, 32, version, cols=ROD_AIM_IDX)
+            model["nets"]["aim"] = net2
+            runs["aim"] = run2
+        model["hit_casts"] = hits
+    model["tests"] = make_tests(data, runs)
+    return model, None
 
 
 # ---------------------------------------------------------------- results and judging
+def tag(cfg):
+    return f"a:{cfg['aim']}|m:{cfg['move']}|r:{cfg['rod']}"
+
+
 def read_results():
     out = []
     if not os.path.exists(RESULTS):
@@ -293,7 +446,11 @@ def read_results():
             if len(p) != 5 or p[0] == "time":
                 continue
             try:
-                out.append({"model": p[1], "won": None if p[2] == "" else int(p[2]), "landed": int(p[3]), "taken": int(p[4])})
+                m = p[1]
+                tm = int(p[0])
+                if m == "none":  # older format: nothing learned in use
+                    m = "a:none|m:none|r:none"
+                out.append({"time": tm, "model": m, "won": None if p[2] == "" else int(p[2]), "landed": int(p[3]), "taken": int(p[4])})
             except ValueError:
                 pass
     return out
@@ -308,13 +465,19 @@ def game_score(r):
 
 
 def load_state():
+    st = None
     if os.path.exists(STATE):
         try:
             with open(STATE) as fh:
-                return json.load(fh)
+                st = json.load(fh)
         except (OSError, ValueError):
-            pass
-    return {"kept": "none", "testing": None, "next_version": 1, "trained_at_matches": 0, "history": []}
+            st = None
+    if st is None or not isinstance(st.get("kept"), dict):  # new, or from the aim-only trainer: start the parts fresh
+        old = st or {}
+        st = {"kept": {p: "none" for p in PARTS}, "testing": None, "next_version": old.get("next_version", 1),
+              "trained_at_matches": old.get("trained_at_matches", 0), "next_part": 0, "delay": 3,
+              "history": old.get("history", [])}
+    return st
 
 
 def save_state(st):
@@ -322,10 +485,12 @@ def save_state(st):
         json.dump(st, fh, indent=1)
 
 
-def set_active(name):
+def set_active(cfg, test=None):
+    """The kept parts, and the setup being tested: the mod picks one of the two at random for each match, so both
+    meet the same kind of opponents at the same times of day."""
     tmp = ACTIVE + ".tmp"
     with open(tmp, "w") as fh:
-        json.dump({"model": name}, fh)
+        json.dump(dict(cfg, test=test), fh)
     os.replace(tmp, ACTIVE)
 
 
@@ -336,72 +501,70 @@ def count_matches():
 def step(st):
     results = read_results()
     if st["testing"]:
-        cand = st["testing"]
-        c = [game_score(r) for r in results if r["model"] == cand]
-        if len(c) < TEST_GAMES:
-            status(f"Testing model {cand}: {len(c)}/{TEST_GAMES} games played with it. Kept model: {st['kept']}.")
+        part, name = st["testing"]["part"], st["testing"]["name"]
+        cand = dict(st["kept"]); cand[part] = name
+        since = st["testing"].get("since", 0)
+        # only games from the same stretch of time: the new setup and the kept one, picked at random per match
+        c = [game_score(r) for r in results if r["model"] == tag(cand) and r["time"] >= since]
+        b = [game_score(r) for r in results if r["model"] == tag(st["kept"]) and r["time"] >= since]
+        if len(c) < TEST_GAMES or len(b) < TEST_GAMES * 2 // 3:
+            status(f"Testing {part} model {name}: {len(c)}/{TEST_GAMES} games with it, {len(b)} without it in the same time. Kept: {tag(st['kept'])}.")
             return
-        b = [game_score(r) for r in results if r["model"] == st["kept"]][-BASELINE_GAMES:]
-        mc, mb = float(np.mean(c)), (float(np.mean(b)) if b else 0.0)
-        keep = (not b) or mc >= mb
-        st["history"].append({"model": cand, "score": round(mc, 4), "vs": st["kept"], "vs_score": round(mb, 4),
-                              "kept": keep, "time": time.strftime("%Y-%m-%d %H:%M")})
+        mc, mb = float(np.mean(c)), float(np.mean(b))
+        keep = mc >= mb
+        st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
+                              "vs_score": round(mb, 4), "kept": keep, "time": time.strftime("%Y-%m-%d %H:%M")})
         if keep:
-            log(f"{cand} scored {mc:.3f} vs {st['kept']} {mb:.3f}: keeping {cand}")
-            st["kept"] = cand
+            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it: keeping it")
+            st["kept"][part] = name
         else:
-            log(f"{cand} scored {mc:.3f} vs {st['kept']} {mb:.3f}: worse, switching back to {st['kept']}")
+            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it: worse, switching back")
         st["testing"] = None
         set_active(st["kept"])
         save_state(st)
+        status(f"{part} {name}: {'kept' if keep else 'dropped'} ({mc:.3f} with it vs {mb:.3f} without, same time). Using: {tag(st['kept'])}.")
         return
 
     n = count_matches()
     need = st["trained_at_matches"] + RETRAIN_EVERY if st["trained_at_matches"] > 0 else FIRST_MODEL_MATCHES
     if n < need:
-        status(f"Recording: {n} matches so far, training again at {need}. Using: {st['kept']}.")
+        status(f"Recording: {n} matches so far, training again at {need}. Using: {tag(st['kept'])}.")
         return
-    status(f"Training a new model on {n} matches...")
+    status(f"Training on {n} matches...")
     log(f"training on {n} matches")
     matches = read_all()
-    # how far behind does each player see us? try a few delays, keep the one that explains their aim best
-    delay, best = 0, None
-    for d in (0, 2, 3, 4, 5, 6, 8):
-        dd = load_all(matches, d)
-        if dd is None or sum(len(x) for x in dd[0]) < MIN_ROWS:
+    # the next part in turn that has enough material
+    for k in range(len(PARTS)):
+        part = PARTS[(st["next_part"] + k) % len(PARTS)]
+        if part == "aim":
+            st["delay"] = pick_delay(matches)
+        v = st["next_version"]
+        t0 = time.time()
+        model, why = train_part(part, matches, v, st["delay"])
+        if model is None:
+            log("  " + why)
             continue
-        v_loss = train(*dd, version=999, hidden=64, max_epochs=25, export=False)
-        log(f"  reaction delay {d} ticks: fit {v_loss:.3f}")
-        if best is None or v_loss < best:
-            best, delay = v_loss, d
-    data = load_all(matches, delay)
-    if data is None or sum(len(x) for x in data[0]) < MIN_ROWS:
-        rows = 0 if data is None else sum(len(x) for x in data[0])
-        log(f"not enough close-range fighting yet ({rows} ticks, need {MIN_ROWS})")
-        st["trained_at_matches"] = n - RETRAIN_EVERY + 10  # look again after 10 more
+        name = f"{part}-v{v}"
+        os.makedirs(MODELS, exist_ok=True)
+        with open(os.path.join(MODELS, name + ".json"), "w") as fh:
+            json.dump(model, fh)
+        extra = f", {model.get('hit_casts', 0)} casts that hooked" if part == "rod" else ""
+        log(f"trained {name} (reaction delay {st['delay']} ticks, {model['rows']} ticks{extra}, {time.time() - t0:.0f} s); testing it")
+        st["next_version"] = v + 1
+        st["next_part"] = (PARTS.index(part) + 1) % len(PARTS)
+        st["trained_at_matches"] = n
+        st["testing"] = {"part": part, "name": name, "since": int(time.time())}
         save_state(st)
+        cand = dict(st["kept"]); cand[part] = name
+        set_active(st["kept"], cand)
+        status(f"Testing {part} model {name}: 0/{TEST_GAMES} games played with it. Kept: {tag(st['kept'])}.")
         return
-    v = st["next_version"]
-    hidden = [128, 256][v % 2]
-    t0 = time.time()
-    model = train(*data, version=v, hidden=hidden)
-    model["delay"] = delay
-    name = f"v{v}"
-    os.makedirs(MODELS, exist_ok=True)
-    with open(os.path.join(MODELS, name + ".json"), "w") as fh:
-        json.dump(model, fh)
-    log(f"trained {name} (reaction delay {delay} ticks, {model['rows']} ticks, {hidden} wide, {time.time() - t0:.0f} s, val loss {model['val_loss']:.3f}); testing it")
-    st["next_version"] = v + 1
-    st["trained_at_matches"] = n
-    st["testing"] = name
+    st["trained_at_matches"] = n - RETRAIN_EVERY + 10  # look again after 10 more
     save_state(st)
-    set_active(name)
-    status(f"Testing model {name}: 0/{TEST_GAMES} games played with it. Kept model: {st['kept']}.")
 
 
 def main():
-    # only one trainer at a time (the mod may start one while you start another)
-    lock = socket.socket()
+    lock = socket.socket()  # only one trainer at a time
     try:
         lock.bind(("127.0.0.1", 47613))
     except OSError:
@@ -417,14 +580,21 @@ def main():
         status("PyTorch isn't installed: run setup_trainer.bat first.")
         return
     st = load_state()
-    if not os.path.exists(ACTIVE):
-        set_active(st["kept"] if not st["testing"] else st["testing"])
+    save_state(st)
+    if not os.path.exists(SETTINGS):
+        with open(SETTINGS, "w") as fh:
+            json.dump({"learn_from": "winners"}, fh, indent=1)
+    test = None
+    if st["testing"]:
+        test = dict(st["kept"]); test[st["testing"]["part"]] = st["testing"]["name"]
+    set_active(st["kept"], test)
     once = "--once" in sys.argv
     while True:
         try:
             step(st)
         except Exception as e:  # keep going: a bad file shouldn't stop the learning
-            log(f"error: {e!r}")
+            import traceback
+            log(f"error: {e!r}\n{traceback.format_exc()}")
         if once:
             break
         time.sleep(30)

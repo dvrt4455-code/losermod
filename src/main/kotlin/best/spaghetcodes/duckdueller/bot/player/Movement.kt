@@ -14,87 +14,124 @@ object Movement {
     private var sprinting = false
     private var sneaking = false
 
+    /**
+     * While a learned movement model drives (in a fight): the bot's own start/stop calls only remember what it
+     * wants, and the model's keys are what's pressed. Switching it off presses what the bot wants again.
+     */
+    @Volatile var learnedControl = false
+        set(v) {
+            val was = field
+            field = v
+            if (was && !v) restore()
+        }
+
+    private fun key(kb: KeyBinding, state: Boolean) {
+        if (!learnedControl) KeyBinding.setKeyBindState(kb.keyCode, state)
+    }
+
+    private fun restore() {
+        val g = DuckDueller.mc.gameSettings
+        KeyBinding.setKeyBindState(g.keyBindForward.keyCode, forward)
+        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, backward)
+        KeyBinding.setKeyBindState(g.keyBindLeft.keyCode, left)
+        KeyBinding.setKeyBindState(g.keyBindRight.keyCode, right)
+        KeyBinding.setKeyBindState(g.keyBindJump.keyCode, jumping)
+        KeyBinding.setKeyBindState(g.keyBindSprint.keyCode, sprinting)
+    }
+
+    /** The learned movement model's keys for this tick. */
+    fun learnedKeys(fwd: Boolean, back: Boolean, l: Boolean, r: Boolean, jump: Boolean, sprint: Boolean) {
+        if (!learnedControl) return
+        val g = DuckDueller.mc.gameSettings
+        KeyBinding.setKeyBindState(g.keyBindForward.keyCode, fwd)
+        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, back)
+        KeyBinding.setKeyBindState(g.keyBindLeft.keyCode, l)
+        KeyBinding.setKeyBindState(g.keyBindRight.keyCode, r)
+        KeyBinding.setKeyBindState(g.keyBindJump.keyCode, jump)
+        KeyBinding.setKeyBindState(g.keyBindSprint.keyCode, sprint)
+    }
+
     fun startForward() {
         if (DuckDueller.bot?.toggled() == true) { // need to do this because the type is Boolean? so it could be null
             forward = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindForward, true)
         }
     }
 
     fun stopForward() {
         if (DuckDueller.bot?.toggled() == true) {
             forward = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindForward.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindForward, false)
         }
     }
 
     fun startBackward() {
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindBack.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindBack, true)
         }
     }
 
     fun stopBackward() {
         if (DuckDueller.bot?.toggled() == true) {
             backward = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindBack.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindBack, false)
         }
     }
 
     fun startLeft() {
         if (DuckDueller.bot?.toggled() == true) {
             left = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindLeft.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindLeft, true)
         }
     }
 
     fun stopLeft() {
         if (DuckDueller.bot?.toggled() == true) {
             left = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindLeft.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindLeft, false)
         }
     }
 
     fun startRight() {
         if (DuckDueller.bot?.toggled() == true) {
             right = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindRight.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindRight, true)
         }
     }
 
     fun stopRight() {
         if (DuckDueller.bot?.toggled() == true) {
             right = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindRight.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindRight, false)
         }
     }
 
     fun startJumping() {
         if (DuckDueller.bot?.toggled() == true) {
             jumping = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindJump.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindJump, true)
         }
     }
 
     fun stopJumping() {
         if (DuckDueller.bot?.toggled() == true) {
             jumping = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindJump.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindJump, false)
         }
     }
 
     fun startSprinting() {
         if (DuckDueller.bot?.toggled() == true) {
             sprinting = true
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindSprint.keyCode, true)
+            key(DuckDueller.mc.gameSettings.keyBindSprint, true)
         }
     }
 
     fun stopSprinting() {
         if (DuckDueller.bot?.toggled() == true) {
             sprinting = false
-            KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindSprint.keyCode, false)
+            key(DuckDueller.mc.gameSettings.keyBindSprint, false)
         }
     }
 

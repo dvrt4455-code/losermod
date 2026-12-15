@@ -193,7 +193,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 Mouse.startLeftAC()
             }
 
-            if ((distance in 5.7..6.5 || distance in 9.0..9.5) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+            // when to rod: learned from when players cast (once there's a rod model), else the usual distances
+            val rodNow = best.spaghetcodes.duckdueller.learn.Learn.rodNow() ?: (distance in 5.7..6.5 || distance in 9.0..9.5)
+            if (rodNow && distance > 2.5 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile()) {
                     useRod()
                 }

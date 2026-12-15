@@ -189,7 +189,9 @@ class OP : BotBase("/play duels_op_duel"), Bow, Rod, MovePriority, Potion, Gap {
             }
 
             if (!Mouse.isUsingProjectile() && !Mouse.isRunningAway() && !Mouse.isUsingPotion() && !Mouse.rClickDown && System.currentTimeMillis() - lastGap > 2500) {
-                if ((distance in 5.7..6.5 || distance in 9.0..9.5) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+                // when to rod: learned from when players cast (once there's a rod model), else the usual distances
+            val rodNow = best.spaghetcodes.duckdueller.learn.Learn.rodNow() ?: (distance in 5.7..6.5 || distance in 9.0..9.5)
+            if (rodNow && distance > 2.5 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                     useRod()
                 } else if ((EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                     if (distance > 10 && shotsFired < maxArrows && System.currentTimeMillis() - lastPotion > 5000) {

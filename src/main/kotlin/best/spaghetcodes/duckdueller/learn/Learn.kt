@@ -119,7 +119,7 @@ object Learn {
 
     // ------------------------------------------------------------------ capture (once per tick)
     private var capturedTick = -1
-    private val selfHist = ArrayList<Snap>() // newest first, up to 8
+    private val selfHist = ArrayList<Snap>() // newest first, up to 48
     private val oppHist = ArrayList<Snap>()
     private var histOpp: EntityPlayer? = null
     private var selfLastSwing = -100
@@ -156,8 +156,8 @@ object Learn {
         scanEntities(listOf(p, o))
         val s = snapOf(p, o, sSw)
         val t = snapOf(o, p, oSw)
-        selfHist.add(0, s); if (selfHist.size > 8) selfHist.removeAt(8)
-        oppHist.add(0, t); if (oppHist.size > 8) oppHist.removeAt(8)
+        selfHist.add(0, s); if (selfHist.size > 48) selfHist.removeAt(48)
+        oppHist.add(0, t); if (oppHist.size > 48) oppHist.removeAt(48)
         // hits (for the results): a fresh hurt animation, while close
         val dist = sqrt((s.x - t.x) * (s.x - t.x) + (s.z - t.z) * (s.z - t.z))
         if (dist < 6.0) {
@@ -169,51 +169,81 @@ object Learn {
     }
 
     // ------------------------------------------------------------------ features (keep identical to trainer.py)
-    const val N_FEATURES = 18
+    const val N_FEATURES = 37
+    const val HIST = 41
+    private val MODES = listOf("Classic", "OP", "Combo", "Boxing", "Sumo")
 
     private fun wrap(a: Double): Double { var v = a % 360.0; if (v >= 180.0) v -= 360.0; if (v < -180.0) v += 360.0; return v }
 
+    private fun modeIndex(): Int = MODES.indexOf(DuckDueller.bot?.javaClass?.simpleName ?: "")
+
     /**
-     * s[0] = subject now, s[1] = a tick ago ... (at least 5); t likewise for the one they're fighting.
-     * sinceSwing = ticks since the subject last started a swing.
+     * The fight as the subject sees it. s[0] = subject now, s[1] = a tick ago ... (a shorter history repeats its
+     * oldest tick); t likewise for the one they're fighting. mode = duel mode index (-1 unknown).
      */
-    fun features(s: List<Snap>, t: List<Snap>, sinceSwing: Int): DoubleArray {
+    fun features(sl: List<Snap>, tl: List<Snap>, mode: Int): DoubleArray {
+        fun s(k: Int) = sl[minOf(k, sl.size - 1)]
+        fun t(k: Int) = tl[minOf(k, tl.size - 1)]
         val f = DoubleArray(N_FEATURES)
-        val ex = s[0].x; val ey = s[0].y + 1.62; val ez = s[0].z
-        val dx = t[0].x - ex; val dz = t[0].z - ez; val dy = t[0].y + 1.2 - ey
+        val ex = s(0).x; val ey = s(0).y + 1.62; val ez = s(0).z
+        val dx = t(0).x - ex; val dz = t(0).z - ez; val dy = t(0).y + 1.2 - ey
         val h = sqrt(dx * dx + dz * dz).coerceAtLeast(1e-6)
         val yawTo = Math.toDegrees(atan2(dz, dx)) - 90.0
         val pitchTo = -Math.toDegrees(atan2(dy, h))
-        f[0] = wrap(yawTo - s[0].yaw) / 30.0
-        f[1] = (pitchTo - s[0].pitch) / 30.0
+        f[0] = wrap(yawTo - s(0).yaw) / 30.0
+        f[1] = (pitchTo - s(0).pitch) / 30.0
         f[2] = h / 6.0
-        f[3] = (t[0].y - s[0].y) / 2.0
-        val yr = Math.toRadians(s[0].yaw.toDouble())
+        f[3] = (t(0).y - s(0).y) / 2.0
+        val yr = Math.toRadians(s(0).yaw.toDouble())
         val fx = -sin(yr); val fz = cos(yr)
-        val svx = s[0].x - s[1].x; val svz = s[0].z - s[1].z
+        val svx = s(0).x - s(1).x; val svz = s(0).z - s(1).z
         f[4] = (svx * fx + svz * fz) * 5.0
         f[5] = (svx * fz - svz * fx) * 5.0
         val rx = dx / h; val rz = dz / h
-        val tvx = t[0].x - t[1].x; val tvz = t[0].z - t[1].z
+        val tvx = t(0).x - t(1).x; val tvz = t(0).z - t(1).z
         f[6] = (tvx * rx + tvz * rz) * 5.0
         f[7] = (-tvx * rz + tvz * rx) * 5.0
         f[8] = (-svx * rz + svz * rx) * 5.0
-        // the subject's own recent turning (2-tick averages: server look updates are bursty)
-        f[9] = wrap((s[0].yaw - s[2].yaw).toDouble()) / 2.0 / 10.0
-        f[10] = (s[0].pitch - s[2].pitch) / 2.0 / 10.0
-        f[11] = wrap((s[2].yaw - s[4].yaw).toDouble()) / 2.0 / 10.0
-        f[12] = (s[2].pitch - s[4].pitch) / 2.0 / 10.0
-        f[13] = if (s[0].ground) 1.0 else 0.0
-        f[14] = if (t[0].ground) 1.0 else 0.0
-        f[15] = s[0].hurt / 10.0
-        f[16] = t[0].hurt / 10.0
-        f[17] = sinceSwing.coerceIn(0, 20) / 20.0
+        f[9] = wrap((s(0).yaw - s(2).yaw).toDouble()) / 2.0 / 10.0
+        f[10] = (s(0).pitch - s(2).pitch) / 2.0 / 10.0
+        f[11] = wrap((s(2).yaw - s(4).yaw).toDouble()) / 2.0 / 10.0
+        f[12] = (s(2).pitch - s(4).pitch) / 2.0 / 10.0
+        f[13] = if (s(0).ground) 1.0 else 0.0
+        f[14] = if (t(0).ground) 1.0 else 0.0
+        f[15] = s(0).hurt / 10.0
+        f[16] = t(0).hurt / 10.0
+        var since = 20
+        for (k in 0..20) if (s(k).swing) { since = k; break }
+        f[17] = since / 20.0
+        f[18] = s(0).hp / 20.0
+        f[19] = t(0).hp / 20.0
+        f[20] = if (s(0).item == 1) 1.0 else 0.0
+        f[21] = if (s(0).item == 2) 1.0 else 0.0
+        f[22] = if (t(0).item == 2 || t(0).item == 3) 1.0 else 0.0
+        f[23] = if (t(0).hook == 3) 1.0 else 0.0
+        f[24] = if (s(0).hook > 0) 1.0 else 0.0
+        // the last 2 seconds
+        val tang = DoubleArray(40) { k -> -(t(k).x - t(k + 1).x) * rz + (t(k).z - t(k + 1).z) * rx }
+        var m = 0.0; for (k in 0 until 20) m += tang[k]; f[25] = m / 20.0 * 5.0
+        fun sg(v: Double) = if (v > 0.03) 1 else if (v < -0.03) -1 else 0
+        var sw = 0; for (k in 0 until 39) if (sg(tang[k]) * sg(tang[k + 1]) == -1) sw++; f[26] = sw / 5.0
+        var hl = 0; var ht = 0
+        for (k in 0 until 40) { if (t(k).hurt > t(k + 1).hurt) hl++; if (s(k).hurt > s(k + 1).hurt) ht++ }
+        f[27] = hl / 5.0; f[28] = ht / 5.0
+        var turn = 0.0; for (k in 0 until 20) turn += Math.abs(wrap((s(k).yaw - s(k + 1).yaw).toDouble())); f[29] = turn / 20.0 / 10.0
+        val d20 = sqrt((t(20).x - s(20).x) * (t(20).x - s(20).x) + (t(20).z - s(20).z) * (t(20).z - s(20).z))
+        f[30] = (h - d20) / 4.0
+        var cast = 40
+        for (k in 0 until 40) if (s(k).hook > 0 && s(k + 1).hook == 0) { cast = k; break }
+        f[31] = cast / 40.0
+        for (i in 0 until 5) f[32 + i] = if (mode == i) 1.0 else 0.0
         return f
     }
 
-    // ------------------------------------------------------------------ the model
-    private class Net(val mean: DoubleArray, val std: DoubleArray, val layers: List<Pair<Array<DoubleArray>, DoubleArray>>) {
-        fun run(x0: DoubleArray): DoubleArray {
+    // ------------------------------------------------------------------ the learned parts (aim, move, rod)
+    private class Net(val mean: DoubleArray, val std: DoubleArray, val layers: List<Pair<Array<DoubleArray>, DoubleArray>>, val cols: IntArray?) {
+        fun run(f: DoubleArray): DoubleArray {
+            val x0 = if (cols != null) DoubleArray(cols.size) { f[cols[it]] } else f
             var x = DoubleArray(x0.size) { (x0[it] - mean[it]) / std[it] }
             for ((li, l) in layers.withIndex()) {
                 val (w, b) = l
@@ -225,83 +255,133 @@ object Learn {
         }
     }
 
-    private var net: Net? = null
-    var modelName = "none"; private set
+    private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double)
+
+    private val parts = HashMap<String, Part?>() // loaded files by name (null = failed)
+    private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none")
+    private var testNames: Map<String, String>? = null
+    private var useNames = keptNames
+    private var aim: Part? = null
+    private var move: Part? = null
+    private var rod: Part? = null
     private var activeMtime = -1L
     private var activeCheckAt = 0L
     private val rng = Random()
 
+    /** "a:aim-v3|m:none|r:none": which parts this match really uses (a part that failed to load counts as none). */
+    fun tag() = "a:${aim?.name ?: "none"}|m:${move?.name ?: "none"}|r:${rod?.name ?: "none"}"
+
     private fun arr(j: com.google.gson.JsonArray) = DoubleArray(j.size()) { j[it].asDouble }
 
-    /** Re-reads active.json when it changed (every few seconds at most) and loads the model it names. */
+    private fun names(o: JsonObject?): Map<String, String>? {
+        if (o == null) return null
+        fun n(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString ?: "none"
+        return mapOf("aim" to n("aim"), "move" to n("move"), "rod" to n("rod"))
+    }
+
+    /** Re-reads active.json when it changed (checked every few seconds). */
     fun refreshModel() {
         val now = System.currentTimeMillis()
         if (now < activeCheckAt) return
         activeCheckAt = now + 5000
         val f = File(dir, "active.json")
-        if (!f.exists()) { if (net != null) { net = null; modelName = "none" }; return }
-        if (f.lastModified() == activeMtime) return
+        if (!f.exists() || f.lastModified() == activeMtime) return
         activeMtime = f.lastModified()
         try {
-            val name = JsonParser().parse(f.readText()).asJsonObject.get("model")?.asString ?: "none"
-            if (name == "none") { net = null; modelName = "none"; return }
-            val mf = File(dir, "models/$name.json")
-            val j = JsonParser().parse(mf.readText()).asJsonObject
-            val layers = j.getAsJsonArray("layers").map { lj ->
-                val lo = lj.asJsonObject
-                val w = lo.getAsJsonArray("w").map { arr(it.asJsonArray) }.toTypedArray()
-                Pair(w, arr(lo.getAsJsonArray("b")))
-            }
-            val n = Net(arr(j.getAsJsonArray("mean")), arr(j.getAsJsonArray("std")), layers)
-            if (!selfTest(j, n)) {
-                ChatUtils.info("Learned aim: model $name failed its check (features don't match), not using it")
-                net = null; modelName = "none"; return
-            }
-            net = n; modelName = name
-            ChatUtils.info("Learned aim: using model $name")
+            val j = JsonParser().parse(f.readText()).asJsonObject
+            keptNames = names(j) ?: keptNames
+            testNames = j.get("test")?.takeIf { it.isJsonObject }?.asJsonObject?.let { names(it) }
+            if (recFile == null) chooseSet(false) // between matches: switch now; during a match: at the next one
         } catch (e: Exception) {
-            net = null; modelName = "none"
-            ChatUtils.info("Learned aim: couldn't load the model (${e.message})")
+            ChatUtils.info("Learning: couldn't read active.json (${e.message})")
         }
     }
 
+    /** For each match: the kept parts, or (half the time, while one is being tested) the setup being tested. */
+    private fun chooseSet(newMatch: Boolean) {
+        val t = testNames
+        useNames = if (t != null && newMatch && rng.nextBoolean()) t else keptNames
+        aim = load(useNames["aim"]!!, "aim")
+        move = load(useNames["move"]!!, "move")
+        rod = load(useNames["rod"]!!, "rod")
+    }
+
+    private fun load(name: String, kind: String): Part? {
+        if (name == "none") return null
+        if (parts.containsKey(name)) return parts[name]
+        val p = try {
+            val j = JsonParser().parse(File(dir, "models/$name.json").readText()).asJsonObject
+            val nets = HashMap<String, Net>()
+            for ((k, nj) in j.getAsJsonObject("nets").entrySet()) {
+                val o = nj.asJsonObject
+                val layers = o.getAsJsonArray("layers").map { lj ->
+                    val lo = lj.asJsonObject
+                    Pair(lo.getAsJsonArray("w").map { arr(it.asJsonArray) }.toTypedArray(), arr(lo.getAsJsonArray("b")))
+                }
+                val cols = o.getAsJsonArray("cols")?.let { c -> IntArray(c.size()) { c[it].asInt } }
+                nets[k] = Net(arr(o.getAsJsonArray("mean")), arr(o.getAsJsonArray("std")), layers, cols)
+            }
+            val part = Part(name, nets, j.get("rate_scale")?.asDouble ?: 1.0)
+            if (!selfTest(j, part)) {
+                ChatUtils.info("Learning: $kind model $name failed its check (features don't match), not using it")
+                null
+            } else {
+                ChatUtils.info("Learning: loaded $kind model $name")
+                part
+            }
+        } catch (e: Exception) {
+            ChatUtils.info("Learning: couldn't load $kind model $name (${e.message})")
+            null
+        }
+        parts[name] = p
+        return p
+    }
+
     /** The trainer stores raw situations with the features and outputs it computed: ours must match. */
-    private fun selfTest(j: JsonObject, n: Net): Boolean {
+    private fun selfTest(j: JsonObject, part: Part): Boolean {
         val tests = j.getAsJsonArray("tests") ?: return false
         for (tj in tests) {
             val t = tj.asJsonObject
             fun snaps(a: com.google.gson.JsonArray) = a.map { s ->
-                val v = arr(s.asJsonArray)
-                Snap(v[0], v[1], v[2], v[3].toFloat(), v[4].toFloat(), v[5] > 0.5, v[6].toInt(), false, false, false, false)
+                val v = arr(s.asJsonArray) // x y z yaw pitch ground hurt swing hp item hook
+                Snap(v[0], v[1], v[2], v[3].toFloat(), v[4].toFloat(), v[5] > 0.5, v[6].toInt(), v[7] > 0.5, false, false, false,
+                    item = v[9].toInt(), hp = v[8].toFloat(), hook = v[10].toInt())
             }
-            val f = features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("since").asInt)
+            val f = features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt)
             val fe = arr(t.getAsJsonArray("f"))
             for (i in f.indices) if (Math.abs(f[i] - fe[i]) > 1e-3) return false
-            val out = n.run(fe)
-            val oe = arr(t.getAsJsonArray("out"))
-            for (i in oe.indices) if (Math.abs(out[i] - oe[i]) > 1e-3) return false
+            for ((k, oj) in t.getAsJsonObject("out").entrySet()) {
+                val out = part.nets[k]?.run(fe) ?: return false
+                val oe = arr(oj.asJsonArray)
+                for (i in oe.indices) if (Math.abs(out[i] - oe[i]) > 1e-3) return false
+            }
         }
         return true
     }
 
+    private fun myFeatures(): DoubleArray? {
+        capture()
+        if (selfHist.size < 3 || oppHist.size < 3) return null
+        return features(selfHist, oppHist, modeIndex())
+    }
+
+    // ---- aim
     private var aimedTick = -1
     private var noiseYaw = 0.0
     private var noisePitch = 0.0
 
     /**
-     * The model's camera turn for this tick (yaw, pitch in degrees), or null to use the normal aim: no model, too
-     * far for melee, or already turned this tick.
+     * The learned camera turn for this tick (yaw, pitch in degrees), or null to use the normal aim: no aim model,
+     * too far for melee, or rod in hand.
      */
     fun aimStep(): FloatArray? {
         if (DuckDueller.config?.learnedAim == false) return null
         refreshModel()
-        val n = net ?: return null
+        val n = aim?.nets?.get("main") ?: return null
         val p = mc.thePlayer ?: return null
-        capture()
-        if (selfHist.size < 5 || oppHist.size < 5) return null
-        val f = features(selfHist, oppHist, p.ticksExisted - selfLastSwing)
-        if (f[2] * 6.0 > 6.0 || Math.abs(f[0] * 30.0) > 100.0) return null // melee, roughly facing them
-        if (p.ticksExisted == aimedTick) return floatArrayOf(0f, 0f) // the turn for this tick is done
+        val f = myFeatures() ?: return null
+        if (f[2] * 6.0 > 6.0 || Math.abs(f[0] * 30.0) > 100.0 || f[21] > 0.5) return null
+        if (p.ticksExisted == aimedTick) return floatArrayOf(0f, 0f) // this tick's turn is done
         aimedTick = p.ticksExisted
         val o = n.run(f)
         val temp = (DuckDueller.config?.learnedAimRandomness ?: 100) / 100.0
@@ -311,7 +391,7 @@ object Learn {
         var dyaw = (o[0] + exp(o[2].coerceIn(-5.0, 2.0)) * noiseYaw * temp) * 10.0
         var dpitch = (o[1] + exp(o[3].coerceIn(-5.0, 2.0)) * noisePitch * temp) * 10.0
         // keep it on them: the model gives the human style of turning, but if that would leave the crosshair off
-        // their hitbox, pull most of the way back on (the first models copied human aim lagging behind and missed)
+        // their hitbox, pull most of the way back on
         val h = f[2] * 6.0
         val yawErr = f[0] * 30.0 - dyaw
         val halfW = Math.toDegrees(atan2(0.4, h.coerceAtLeast(0.5)))
@@ -324,6 +404,99 @@ object Learn {
         if (newPitch < top) dpitch += (top - newPitch) * 0.7
         else if (newPitch > bottom) dpitch += (bottom - newPitch) * 0.7
         return floatArrayOf(dyaw.coerceIn(-45.0, 45.0).toFloat(), dpitch.coerceIn(-30.0, 30.0).toFloat())
+    }
+
+    // ---- movement
+    private var curFwd = 1
+    private var curSide = 1
+    private var heldSince = 0
+    private var jumpTick = -1
+
+    private fun softmax(o: DoubleArray, from: Int): DoubleArray {
+        val m = maxOf(o[from], o[from + 1], o[from + 2])
+        val e = DoubleArray(3) { exp(o[from + it] - m) }
+        val s = e.sum()
+        return DoubleArray(3) { e[it] / s }
+    }
+
+    private fun sigmoid(v: Double) = 1.0 / (1.0 + exp(-v))
+
+    private fun pick(probs: DoubleArray, cur: Int): Int {
+        // keys are held like a person holds them: change only when the model clearly prefers something else
+        var best = 0; for (i in 1..2) if (probs[i] > probs[best]) best = i
+        return if (best != cur && probs[best] > probs[cur] + 0.15) best else cur
+    }
+
+    /** Runs every tick: in a fight (within 8 blocks), the movement model holds the movement keys. */
+    private fun moveTick() {
+        val p = mc.thePlayer
+        val n = move?.nets?.get("main")
+        val ok = n != null && p != null && DuckDueller.config?.learnedMove != false &&
+            StateManager.state == StateManager.States.PLAYING && DuckDueller.bot?.toggled() == true &&
+            !best.spaghetcodes.duckdueller.bot.player.Mouse.isUsingProjectile() &&
+            !best.spaghetcodes.duckdueller.bot.player.Mouse.isUsingPotion() &&
+            !best.spaghetcodes.duckdueller.bot.player.Mouse.isRunningAway()
+        val f = if (ok) myFeatures() else null
+        if (f == null || f[2] * 6.0 > 8.0 || n == null || p == null) {
+            if (best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl) best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
+            return
+        }
+        val o = n.run(f)
+        heldSince++
+        if (heldSince >= 3) {
+            val nf = pick(softmax(o, 0), curFwd)
+            val ns = pick(softmax(o, 3), curSide)
+            if (nf != curFwd || ns != curSide) heldSince = 0
+            curFwd = nf; curSide = ns
+        }
+        var fwd = curFwd == 2; var back = curFwd == 0
+        var left = curSide == 2; var right = curSide == 0
+        // never walk off an edge (the model has no idea where the void is)
+        val wu = best.spaghetcodes.duckdueller.utils.WorldUtils
+        if (fwd && wu.airInFront(p, 1.5f)) fwd = false
+        if (back && wu.airInBack(p, 1.5f)) back = false
+        if (left && wu.airOnLeft(p, 1.5f)) left = false
+        if (right && wu.airOnRight(p, 1.5f)) right = false
+        val pj = sigmoid(o[6])
+        if (p.onGround && pj > 0.5 && rng.nextDouble() < pj && !wu.airInFront(p, 2.5f)) jumpTick = p.ticksExisted
+        val jump = p.ticksExisted - jumpTick < 2
+        val sprint = sigmoid(o[7]) > 0.5 && fwd
+        best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = true
+        best.spaghetcodes.duckdueller.bot.player.Movement.learnedKeys(fwd, back, left, right, jump, sprint)
+    }
+
+    // ---- rod
+    /** Whether to cast the rod this tick (learned from when players cast), or null to use the bot's own rule. */
+    private var rodTick = -1
+    private var rodDecision = false
+
+    fun rodNow(): Boolean? {
+        if (DuckDueller.config?.learnedRod == false) return null
+        refreshModel()
+        val r = rod ?: return null
+        val n = r.nets["cast"] ?: return null
+        val p = mc.thePlayer ?: return null
+        if (p.ticksExisted == rodTick) return rodDecision // the bot asks twice a tick: one decision per tick
+        rodTick = p.ticksExisted
+        rodDecision = false
+        val f = myFeatures() ?: return null
+        if (f[24] > 0.5) return false // already out
+        // per tick chance; casts were learned on the two ticks before each one, hence the half
+        val pr = sigmoid(n.run(f)[0]) * r.rateScale * 0.5
+        rodDecision = rng.nextDouble() < pr.coerceIn(0.0, 0.5)
+        return rodDecision
+    }
+
+    /** Where to aim the rod (yaw, pitch), learned from casts that hooked; null = the bot's own rod aim. */
+    fun rodAim(): FloatArray? {
+        if (DuckDueller.config?.learnedRod == false) return null
+        val n = rod?.nets?.get("aim") ?: return null
+        val p = mc.thePlayer ?: return null
+        val f = myFeatures() ?: return null
+        val o = n.run(f)
+        val yaw = p.rotationYaw + f[0] * 30.0 + o[0] * 10.0
+        val pitch = p.rotationPitch + f[1] * 30.0 + o[1] * 10.0
+        return floatArrayOf(yaw.toFloat(), pitch.coerceIn(-90.0, 90.0).toFloat())
     }
 
     // ------------------------------------------------------------------ recording
@@ -352,12 +525,10 @@ object Learn {
         val d = File(dir, "recordings"); d.mkdirs()
         val name = "match-" + SimpleDateFormat("yyyyMMdd-HHmmss").format(Date()) + ".csv.part"
         recFile = File(d, name)
-        hitsLanded = 0; hitsTaken = 0
-        matchModel = modelName
         val cols = listOf("x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block",
             "item", "use", "hp", "hook", "hookx", "hooky", "hookz", "arrow", "thrown")
         rows.setLength(0)
-        rows.append("# losermod-learn v2 model=").append(modelName).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
+        rows.append("# losermod-learn v3 model=").append(matchModel).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
         rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append('\n')
         lastFlush = System.currentTimeMillis()
     }
@@ -388,12 +559,33 @@ object Learn {
         }
     }
 
+    private var wasPlaying = false
+
     @SubscribeEvent
     fun onTick(ev: TickEvent.ClientTickEvent) {
         if (ev.phase != TickEvent.Phase.START) return
-        if (mc.thePlayer == null || mc.theWorld == null) { if (recFile != null) matchResult(null); return }
-        if (StateManager.state == StateManager.States.PLAYING) capture()
-        else if (recFile != null && StateManager.state == StateManager.States.LOBBY) matchResult(null) // left without a result
+        if (mc.thePlayer == null || mc.theWorld == null) {
+            if (recFile != null) matchResult(null)
+            best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
+            wasPlaying = false
+            return
+        }
+        val playing = StateManager.state == StateManager.States.PLAYING
+        if (playing && !wasPlaying) {
+            // a new match: kept parts, or (half the time, while one is tested) the setup being tested
+            refreshModel()
+            chooseSet(true)
+            matchModel = tag()
+            hitsLanded = 0; hitsTaken = 0
+        }
+        wasPlaying = playing
+        if (playing) {
+            capture()
+            moveTick()
+        } else {
+            best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
+            if (recFile != null && StateManager.state == StateManager.States.LOBBY) matchResult(null) // left without a result
+        }
     }
 
     // ------------------------------------------------------------------ trainer files + auto start

@@ -262,6 +262,8 @@ object Mouse {
                 val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor
 
                 if (rodSmooth) {
+                    // aim learned from players' casts that hooked (how far ahead, how high), when there is one
+                    if (rodAiming) best.spaghetcodes.duckdueller.learn.Learn.rodAim()?.let { rotations[0] = it[0]; rotations[1] = it[1] }
                     rodStep(rotations, maxRotH, maxRotV, lookRand)
                     return
                 }

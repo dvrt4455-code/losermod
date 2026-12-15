@@ -102,6 +102,22 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     var learnedAim = true
 
     @Property(
+        type = PropertyType.SWITCH,
+        name = "Learned Movement",
+        description = "In a fight, move (forward/back, strafing, jumping, sprinting) the way the learned model says, once there is one. Never walks off edges.",
+        category = "Learning",
+    )
+    var learnedMove = true
+
+    @Property(
+        type = PropertyType.SWITCH,
+        name = "Learned Rod",
+        description = "Decide when to rod and where to aim it the way the learned model says, once there is one.",
+        category = "Learning",
+    )
+    var learnedRod = true
+
+    @Property(
         type = PropertyType.SLIDER,
         name = "Learned Aim Randomness",
         description = "How much of the natural human wobble the learned aim keeps, in percent (100 = as the players it learned from).",
