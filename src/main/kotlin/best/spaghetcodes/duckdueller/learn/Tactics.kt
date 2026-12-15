@@ -120,7 +120,7 @@ object Tactics {
         if (exploreMode) return nets[rng.nextInt(nets.size)](f)
         val sum = DoubleArray(HEADS.sum())
         for (n in nets) { val q = n(f); for (i in sum.indices) sum[i] += q[i] }
-        for (i in sum.indices) sum[i] /= nets.size
+        for (i in sum.indices) sum[i] = sum[i] / nets.size.toDouble()
         return sum
     }
 
