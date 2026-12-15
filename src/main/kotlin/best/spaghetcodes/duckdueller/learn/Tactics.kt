@@ -13,54 +13,54 @@ import kotlin.math.sqrt
 /**
  * The bot's own fight decisions, learned from what worked (classic first).
  *
- * Every 3 ticks within fighting range it picks one option per head:
- *   move   push / push+strafe left / push+strafe right / hold+strafe left / hold+strafe right / back off
+ * Every 3 ticks it picks one option per head:
+ *   move   push / push+strafe left / push+strafe right / hold+strafe left / hold+strafe right / back off   (within 8)
  *   hit    on the next hit it lands: keep pressing / W-tap / S-tap / block-hit / long W-tap (hit-select style)
  *   jump   stay grounded / jump in / jump-reset (jump the tick it gets hit: less knockback taken)
  *   click  attack / hold fire (hit selecting: let them swing first)
- *   rod    no / cast
- * The trainer learns, for the situation right now, how each option tends to turn out over the next 1.5 s (hits
- * landed minus taken) - from the bot's own fights, where it sometimes tries options out - and the bot picks the
- * best. Without a learned model ("explore" matches) it plays close to its usual style and tries something else now
- * and then, which is what the learning feeds on. Every decision is written into the match recording.
+ *   item   sword only / rod / bow                                                                        (3 to 14)
+ * The trainer learns, for the situation right now, how each option tends to turn out (hits landed minus taken over
+ * the next 1.5 s, plus how good the position it leads to is) from the bot's own fights. Several networks learn it
+ * side by side: where they disagree the bot is unsure, and in "explore" matches it follows one of them at random -
+ * trying things exactly where it's unsure. Without any model it plays its usual style and tries options now and then.
+ * Every decision is written into the match recording.
  */
 object Tactics {
-    val HEADS = intArrayOf(6, 5, 3, 2, 2)
+    val HEADS = intArrayOf(6, 5, 3, 2, 3)
     private const val DECIDE_EVERY = 3
     private val rng = Random()
 
-    // the decision in force (and the one to write into the recording this tick: -1 = no decision this tick)
     private val action = IntArray(5)
     val recorded = IntArray(5) { -1 }
     var recordedExplore = 0; private set
 
     private var lastDecision = -100
+    private var itemDecisionTick = -100
+    private var itemControlled = false
     private var resetFwdOff = 0
     private var resetBack = 0
     private var jumpTicks = 0
     private var engaged = false
 
-    private var net: ((DoubleArray) -> DoubleArray)? = null
+    private var nets: List<(DoubleArray) -> DoubleArray> = emptyList()
     private var exploreMode = false
-    private var epsilon = 0.05
 
-    /** The learned decisions (null = none), or the explore policy (no model: usual style + trying things). */
-    fun use(q: ((DoubleArray) -> DoubleArray)?, explore: Boolean) {
-        net = q
+    /** The learned networks (empty = none), and whether this is an explore match. */
+    fun use(q: List<(DoubleArray) -> DoubleArray>, explore: Boolean) {
+        nets = q
         exploreMode = explore
-        epsilon = if (explore) 0.3 else 0.05
     }
 
-    fun active(): Boolean = (net != null || exploreMode) && DuckDueller.config?.learnedTactics != false &&
-        // classic first (its kit: sword, rod, bow)
-        DuckDueller.bot?.javaClass?.simpleName == "Classic"
+    fun active(): Boolean = (nets.isNotEmpty() || exploreMode) && DuckDueller.config?.learnedTactics != false &&
+        DuckDueller.bot?.javaClass?.simpleName == "Classic" // classic first (its kit: sword, rod, bow)
 
     // ------------------------------------------------------------------ situation (keep identical to trainer.py)
-    const val N_TAC = Learn.N_FEATURES + 24
+    const val N_MEM = 9
+    const val N_TAC = Learn.N_FEATURES + 24 + N_MEM
 
     private fun wrap(a: Double): Double { var v = a % 360.0; if (v >= 180.0) v -= 360.0; if (v < -180.0) v += 360.0; return v }
 
-    fun features(sl: List<Learn.Snap>, tl: List<Learn.Snap>, mode: Int, edges: Int): DoubleArray {
+    fun features(sl: List<Learn.Snap>, tl: List<Learn.Snap>, mode: Int, edges: Int, mem: DoubleArray): DoubleArray {
         fun s(k: Int) = sl[minOf(k, sl.size - 1)]
         fun t(k: Int) = tl[minOf(k, tl.size - 1)]
         val base = Learn.features(sl, tl, mode)
@@ -104,72 +104,97 @@ object Tactics {
         f[e + 18] = if (s(0).hook == 3) 1.0 else 0.0
         for (b in 0 until 4) f[e + 19 + b] = ((edges shr b) and 1).toDouble()
         f[e + 23] = if (!t(0).ground && t(0).y - t(1).y < 0) 1.0 else 0.0
+        for (i in 0 until N_MEM) f[e + 24 + i] = mem[i]
         return f
     }
 
-    /** Edges next to us: 1 front, 2 back, 4 left, 8 right (a drop within 1.5 blocks). */
+    /** Drops next to us: 1 front, 2 back, 4 left, 8 right (within 1.5 blocks). */
     fun edges(p: EntityPlayer): Int =
         (if (WorldUtils.airInFront(p, 1.5f)) 1 else 0) or (if (WorldUtils.airInBack(p, 1.5f)) 2 else 0) or
             (if (WorldUtils.airOnLeft(p, 1.5f)) 4 else 0) or (if (WorldUtils.airOnRight(p, 1.5f)) 8 else 0)
 
     // ------------------------------------------------------------------ deciding
-    private fun bestOf(q: DoubleArray, from: Int, n: Int): Int {
-        var b = 0; for (i in 1 until n) if (q[from + i] > q[from + b]) b = i
-        return b
+    private fun qOf(f: DoubleArray): DoubleArray? {
+        if (nets.isEmpty()) return null
+        // explore match: follow one network at random (they differ where it's unsure); otherwise their average
+        if (exploreMode) return nets[rng.nextInt(nets.size)](f)
+        val sum = DoubleArray(HEADS.sum())
+        for (n in nets) { val q = n(f); for (i in sum.indices) sum[i] += q[i] }
+        for (i in sum.indices) sum[i] /= nets.size
+        return sum
     }
 
-    private fun decide(f: DoubleArray, botRuleRod: Boolean, rodPossible: Boolean) {
-        val q = net?.invoke(f)
+    private fun bestOf(q: DoubleArray, from: Int, n: Int, allowed: (Int) -> Boolean): Int {
+        var b = -1
+        for (i in 0 until n) if (allowed(i) && (b < 0 || q[from + i] > q[from + b])) b = i
+        return maxOf(b, 0)
+    }
+
+    /** melee: within 8 (all heads); else only the item head. botRod: the bot's own rod rule (the usual style). */
+    private fun decide(f: DoubleArray, melee: Boolean, botRod: Boolean, dist: Double, hookOut: Boolean) {
+        val q = qOf(f)
+        val epsilon = when { nets.isEmpty() -> 0.3; exploreMode -> 0.1; else -> 0.03 }
         var off = 0
         var explored = 0
+        for (i in 0 until 5) recorded[i] = -1
+        val itemOk = { a: Int -> when (a) { 1 -> dist in 3.0..14.0 && !hookOut; 2 -> dist > 5.0; else -> true } }
+        val usualItem = if (botRod && itemOk(1)) 1 else 0
         for (hd in 0 until 5) {
             val n = HEADS[hd]
+            if (hd < 4 && !melee) { off += n; continue }
+            val allowed: (Int) -> Boolean = if (hd == 4) itemOk else { _ -> true }
             val greedy = when {
-                q != null -> bestOf(q, off, n)
-                // no model yet: the usual style (push, W-tap, grounded, attack, the bot's own rod rule)
-                hd == 4 -> if (botRuleRod) 1 else 0
-                hd == 1 -> 1
+                q != null -> bestOf(q, off, n, allowed)
+                hd == 4 -> usualItem
+                hd == 1 -> 1 // W-tap: the usual style
                 else -> 0
             }
             var a = greedy
-            if (rng.nextDouble() < epsilon) { a = rng.nextInt(n); if (a != greedy) explored = 1 }
-            if (hd == 4 && !rodPossible) a = 0
+            if (rng.nextDouble() < epsilon) {
+                val r = rng.nextInt(n)
+                if (allowed(r)) { a = r; if (a != greedy) explored = 1 }
+            }
             action[hd] = a
+            recorded[hd] = a
             off += n
         }
-        for (hd in 0 until 5) recorded[hd] = action[hd]
-        if (!rodPossible) recorded[4] = -1 // not a real choice: don't learn from it
+        // no model and nothing tried on the item: the bot's own rod/bow rules stay in charge (not a choice)
+        itemControlled = q != null || recorded[4] != usualItem
+        if (!itemControlled) recorded[4] = -1
         recordedExplore = explored
     }
 
     /**
-     * Every tick in a match. Returns true while it drives the movement keys (in fighting range); false hands the
-     * keys back to the bot's own fighting (approach, bow, rod pulls, potions...).
+     * Every tick in a match. Returns true while it drives the movement keys (within 8 blocks); otherwise the bot's
+     * own fighting has the keys (approach, bow, rod pulls, potions...).
      */
-    fun tick(p: EntityPlayer, self: List<Learn.Snap>, opp: List<Learn.Snap>, mode: Int, edges: Int, botRuleRod: Boolean): Boolean {
+    fun tick(p: EntityPlayer, self: List<Learn.Snap>, opp: List<Learn.Snap>, mode: Int, edges: Int, mem: DoubleArray, botRod: Boolean): Boolean {
         for (i in 0 until 5) recorded[i] = -1
         recordedExplore = 0
         if (self.size < 2 || opp.size < 2) return release()
-        val f = features(self, opp, mode, edges)
+        val f = features(self, opp, mode, edges, mem)
         val dist = f[2] * 6.0
-        if (dist > 8.0 || Mouse.isUsingProjectile() || Mouse.isUsingPotion() || Mouse.isRunningAway()) return release()
-        engaged = true
+        val busy = Mouse.isUsingProjectile() || Mouse.isUsingPotion() || Mouse.isRunningAway()
+        if (dist > 14.0 || busy) { itemControlled = false; return release() }
+        val melee = dist <= 8.0
         val now = p.ticksExisted
         if (now - lastDecision >= DECIDE_EVERY) {
             lastDecision = now
-            val rodPossible = dist in 3.0..10.0 && self[0].hook == 0
-            decide(f, botRuleRod, rodPossible)
-            if (action[2] == 1 && p.onGround) jumpTicks = 2 // jump in
+            decide(f, melee, botRod, dist, self[0].hook > 0)
+            itemDecisionTick = now
+            if (melee && action[2] == 1 && p.onGround) jumpTicks = 2 // jump in
         }
+        if (!melee) return release()
+        engaged = true
         val landed = opp[0].hurt > opp[1].hurt
         val taken = self[0].hurt > self[1].hurt
         if (landed) when (action[1]) {
-            1 -> resetFwdOff = 2                                  // W-tap
-            2 -> { resetBack = 2; resetFwdOff = 2 }               // S-tap
+            1 -> resetFwdOff = 2                                   // W-tap
+            2 -> { resetBack = 2; resetFwdOff = 2 }                // S-tap
             3 -> if (self[0].item == 1) Mouse.rClick(60 + rng.nextInt(51)) // block-hit
-            4 -> resetFwdOff = 5                                  // long W-tap
+            4 -> resetFwdOff = 5                                   // long W-tap
         }
-        if (taken && action[2] == 2 && p.onGround) jumpTicks = 2 // jump-reset
+        if (taken && action[2] == 2 && p.onGround) jumpTicks = 2   // jump-reset
 
         var fwd = false; var back = false; var left = false; var right = false
         when (action[0]) {
@@ -184,10 +209,8 @@ object Tactics {
         if (resetBack > 0) { back = true; resetBack-- }
         var jump = jumpTicks > 0
         if (jumpTicks > 0) jumpTicks--
-        // a block in the way: hop it
-        if (fwd && p.onGround && WorldUtils.blockInFront(p, 1f, 0.5f) != Blocks.air) jump = true
-        // never toward a drop
-        if (edges and 1 != 0) fwd = false
+        if (fwd && p.onGround && WorldUtils.blockInFront(p, 1f, 0.5f) != Blocks.air) jump = true // hop what's in the way
+        if (edges and 1 != 0) fwd = false   // never toward a drop
         if (edges and 2 != 0) back = false
         if (edges and 4 != 0) left = false
         if (edges and 8 != 0) right = false
@@ -207,11 +230,17 @@ object Tactics {
         return false
     }
 
-    /** This tick's rod choice while the tactics are deciding, else null (the bot's own rule). */
-    fun rodNow(): Boolean? = if (engaged && lastDecision >= 0) (action[4] == 1 && recorded[4] == 1) else null
+    /**
+     * The item choice (0 sword only, 1 rod, 2 bow) while the tactics decide items, else null (the bot's own rules).
+     * The cast / shot comes on the decision tick only; between decisions it's 0 (don't start one).
+     */
+    fun itemNow(now: Int): Int? {
+        if (!itemControlled) return null
+        return if (now - itemDecisionTick <= 1) action[4] else 0
+    }
 
     fun stop() {
-        release(); lastDecision = -100
+        release(); lastDecision = -100; itemControlled = false
         for (i in 0 until 5) recorded[i] = -1
         recordedExplore = 0
     }

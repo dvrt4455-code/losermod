@@ -169,6 +169,7 @@ object Learn {
             if (p.hurtTime > selfHurtLast) hitsTaken++
         }
         oppHurtLast = o.hurtTime; selfHurtLast = p.hurtTime
+        OppMemory.update(tick, s, t, ping())
         pendingRow = Triple(tick, s, t) // written after this tick's decisions (onTick)
     }
 
@@ -328,10 +329,11 @@ object Learn {
         aim = load(useNames["aim"]!!, "aim")
         move = load(useNames["move"]!!, "move")
         rod = load(useNames["rod"]!!, "rod")
-        tac = if (explore) null else load(useNames["tac"] ?: "none", "tac")
+        // explore matches use the kept tactics too (trying things where its networks disagree)
+        tac = load(useNames["tac"] ?: "none", "tac")
         tacName = if (explore) "explore" else (tac?.name ?: "none")
-        val tn = tac?.nets?.get("main")
-        Tactics.use(if (tn != null) { x: DoubleArray -> tn.run(x) } else null, explore)
+        val tn = tac?.nets?.entries?.sortedBy { it.key }?.map { e -> { x: DoubleArray -> e.value.run(x) } } ?: emptyList()
+        Tactics.use(tn, explore)
     }
 
     private fun load(name: String, kind: String): Part? {
@@ -377,7 +379,8 @@ object Learn {
                     item = v[9].toInt(), hp = v[8].toFloat(), hook = v[10].toInt(), use = if (v.size > 12) v[12].toInt() else 0)
             }
             val tactics = j.get("kind")?.asString == "tac"
-            val f = if (tactics) Tactics.features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt, t.get("edges").asInt)
+            val f = if (tactics) Tactics.features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt, t.get("edges").asInt,
+                    arr(t.getAsJsonArray("mem")))
                 else features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt)
             val fe = arr(t.getAsJsonArray("f"))
             for (i in f.indices) if (Math.abs(f[i] - fe[i]) > 1e-3) return false
@@ -472,7 +475,7 @@ object Learn {
             val o = opponent()
             if (o != null && selfHist.size >= 2) {
                 val d = sqrt((selfHist[0].x - oppHist[0].x).let { it * it } + (selfHist[0].z - oppHist[0].z).let { it * it })
-                Tactics.tick(p, selfHist, oppHist, modeIndex(), selfHist[0].edges, d in 5.7..6.5 || d in 9.0..9.5)
+                Tactics.tick(p, selfHist, oppHist, modeIndex(), selfHist[0].edges, OppMemory.vector(), d in 5.7..6.5 || d in 9.0..9.5)
             }
             return
         }
@@ -505,6 +508,77 @@ object Learn {
         best.spaghetcodes.duckdueller.bot.player.Movement.learnedKeys(fwd, back, left, right, jump, sprint)
     }
 
+    // ---- items (classic tactics)
+    /** The learned item choice this tick: 0 sword only, 1 rod, 2 bow; null = the bot's own rules. */
+    fun itemNow(): Int? {
+        val p = mc.thePlayer ?: return null
+        return if (Tactics.active()) Tactics.itemNow(p.ticksExisted) else null
+    }
+
+    private fun ping(): Int = try {
+        mc.netHandler?.getPlayerInfo(mc.thePlayer.uniqueID)?.responseTime ?: 0
+    } catch (_: Exception) { 0 }
+
+    /**
+     * What we've seen of THIS opponent so far this match (keep identical to trainer.py opp_memory): rod casts per
+     * minute, strafe switches per second, how often they jump-reset, how often they back off up close, their share of
+     * the hits, how often they sprint up close, how far away they rod from, how long the fight has gone, our ping.
+     */
+    object OppMemory {
+        private var rowsSeen = 0
+        private var prevTick = -10
+        private var prev: Pair<Snap, Snap>? = null
+        private var C = 0; private var SW = 0; private var JR = 0; private var H = 0; private var B = 0
+        private var AW = 0; private var CL = 0; private var SP = 0
+        private var cdist = 0.0
+        private var prevSg = 0
+        private var lastHitRow = -100
+        var ping = 0; private set
+
+        fun reset() {
+            rowsSeen = 0; prevTick = -10; prev = null
+            C = 0; SW = 0; JR = 0; H = 0; B = 0; AW = 0; CL = 0; SP = 0
+            cdist = 0.0; prevSg = 0; lastHitRow = -100
+        }
+
+        fun update(tick: Int, s: Snap, t: Snap, pingNow: Int) {
+            val i = rowsSeen
+            ping = pingNow
+            val dx = t.x - s.x; val dz = t.z - s.z
+            val d = sqrt(dx * dx + dz * dz).coerceAtLeast(1e-6)
+            var sg = 0
+            val pv = prev
+            if (pv != null && tick - prevTick == 1) {
+                val (ps, pt) = pv
+                val rx = dx / d; val rz = dz / d
+                val mx = t.x - pt.x; val mz = t.z - pt.z
+                val tang = -mx * rz + mz * rx
+                sg = if (tang > 0.03) 1 else if (tang < -0.03) -1 else 0
+                if (sg * prevSg == -1) SW++
+                if (t.hook > 0 && pt.hook == 0) { C++; cdist += d }
+                if (t.hurt > pt.hurt) { H++; lastHitRow = i }
+                if (s.hurt > ps.hurt) B++
+                if (t.y - pt.y > 0.25 && pt.ground && i - lastHitRow <= 3) JR++
+                if (d < 6) {
+                    CL++
+                    if (mx * rx + mz * rz > 0.05) AW++
+                    if (t.sprint) SP++
+                }
+            }
+            prevSg = sg
+            prev = Pair(s, t)
+            prevTick = tick
+            rowsSeen++
+        }
+
+        fun vector(): DoubleArray {
+            val sec = rowsSeen / 20.0
+            return doubleArrayOf(C / maxOf(sec / 60.0, 0.25) / 3.0, SW / maxOf(sec, 5.0), (JR + 0.5) / (H + 2),
+                (AW + 1.0) / (CL + 4), (B + 1.0) / (H + B + 2), (SP + 1.0) / (CL + 2), (cdist + 6) / (C + 1) / 6.0,
+                minOf(sec, 120.0) / 60.0, ping / 200.0)
+        }
+    }
+
     // ---- rod
     /** Whether to cast the rod this tick (learned from when players cast), or null to use the bot's own rule. */
     private var rodTick = -1
@@ -512,7 +586,6 @@ object Learn {
 
     fun rodNow(): Boolean? {
         refreshModel()
-        if (Tactics.active()) Tactics.rodNow()?.let { return it }
         if (DuckDueller.config?.learnedRod == false) return null
         val r = rod ?: return null
         val n = r.nets["cast"] ?: return null
@@ -560,7 +633,7 @@ object Learn {
         rows.append(tick).append(',').append(snapCsv(self)).append(',').append(snapCsv(opp))
         val dec = Tactics.recorded
         for (i in 0 until 5) rows.append(',').append(dec[i])
-        rows.append(',').append(Tactics.recordedExplore).append(',').append(self.edges).append('\n')
+        rows.append(',').append(Tactics.recordedExplore).append(',').append(self.edges).append(',').append(OppMemory.ping).append('\n')
         val now = System.currentTimeMillis()
         if (now - lastFlush > 5000) flush()
     }
@@ -573,7 +646,7 @@ object Learn {
             "item", "use", "hp", "hook", "hookx", "hooky", "hookz", "arrow", "thrown")
         rows.setLength(0)
         rows.append("# losermod-learn v3 model=").append(matchModel).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
-        rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append(",dmove,dhit,djump,dclick,drod,explore,edges\n")
+        rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append(",dmove,dhit,djump,dclick,drod,explore,edges,ping\n")
         lastFlush = System.currentTimeMillis()
     }
 
@@ -622,6 +695,7 @@ object Learn {
             chooseSet(true)
             matchModel = tag()
             hitsLanded = 0; hitsTaken = 0
+            OppMemory.reset()
         }
         wasPlaying = playing
         if (playing) {

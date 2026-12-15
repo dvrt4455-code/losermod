@@ -194,7 +194,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
 
             // when to rod: learned from when players cast (once there's a rod model), else the usual distances
-            val rodNow = best.spaghetcodes.duckdueller.learn.Learn.rodNow() ?: (distance in 5.7..6.5 || distance in 9.0..9.5)
+            // learned tactics choose rod / bow / neither (classic), else the learned rod model, else the usual distances
+            val itemChoice = best.spaghetcodes.duckdueller.learn.Learn.itemNow()
+            val rodNow = if (itemChoice != null) itemChoice == 1
+                else best.spaghetcodes.duckdueller.learn.Learn.rodNow() ?: (distance in 5.7..6.5 || distance in 9.0..9.5)
             if (rodNow && distance > 2.5 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile()) {
                     useRod()
@@ -207,7 +210,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
             // bow: the original's cases, plus running away / low hp out of sword range / bow duel (BowBrain)
             val canShoot = distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
-            val bowNow = canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
+            val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
+                else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
             if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                 if (canShoot) {
                     clear = true

@@ -8,10 +8,13 @@ sides, and who won.
 TACTICS (classic, the main part): in a fight, every 3 ticks the bot picks how to move (push in, push while strafing,
 hold distance while strafing, back off), what to do when its next hit lands (keep pressing, W-tap, S-tap, block-hit,
 long W-tap), whether to jump (stay grounded, jump in, jump-reset), whether to attack or hold fire (hit selecting), and
-whether to rod. It sees the moment: the opponent's knockback and fall, whether they're on target with their aim, who
+whether to use the sword only, the rod or the bow (decided out to 14 blocks). It sees the moment: the opponent's knockback and fall, whether they're on target with their aim, who
 hit whom how recently, combos each way, sprint states, their click rhythm, rods, items in use, drops nearby, health,
-and the last 2 seconds. It learns from its OWN fights what each choice led to over the next 1.5 s (hits landed minus
-taken). In "explore" matches (settings.json "explore_share", 30% by default) it plays its usual style but tries other
+the last 2 seconds, what it has seen of THIS opponent so far (how often they rod, strafe-switch, jump-reset, back off,
+sprint, their share of the hits, how far they rod from), and your ping. It learns from its OWN fights what each choice
+led to: hits landed minus taken over the next 1.5 s, plus how good the position it led to was (so it also learns
+plays that pay off later). Three networks learn side by side; where they disagree it's unsure, and in explore matches
+it tries things exactly there. In "explore" matches (settings.json "explore_share", 30% by default) it plays its usual style but tries other
 options now and then - that's what it learns from; those matches never count for or against a model.
 
 It also learns aim from players who BEAT it (settings.json "learn_from": "winners"; "all" = everyone).
@@ -31,6 +34,7 @@ One-time setup
   You can also run start_trainer.bat yourself to watch it.
 
 What to look at
+  report.txt           where the bot wins and loses exchanges (weak spots first), updated every 20 matches
   status.txt           what it's doing right now
   trainer-output.txt   everything it did (when started by Minecraft)
   state.json           which parts are kept, which one is being tested, and how each one scored
