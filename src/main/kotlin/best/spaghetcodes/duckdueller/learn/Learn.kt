@@ -291,16 +291,28 @@ object Learn {
             val j = JsonParser().parse(f.readText()).asJsonObject
             keptNames = names(j) ?: keptNames
             testNames = j.get("test")?.takeIf { it.isJsonObject }?.asJsonObject?.let { names(it) }
+            controlShare = j.get("control")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
             if (recFile == null) chooseSet(false) // between matches: switch now; during a match: at the next one
         } catch (e: Exception) {
             ChatUtils.info("Learning: couldn't read active.json (${e.message})")
         }
     }
 
-    /** For each match: the kept parts, or (half the time, while one is being tested) the setup being tested. */
+    private var controlShare = 0.0
+    private val NONE = mapOf("aim" to "none", "move" to "none", "rod" to "none")
+
+    /**
+     * For each match: plain hand-written play (a fixed share, the yardstick everything is compared with), the kept
+     * parts, or (while one is being tested) the setup being tested.
+     */
     private fun chooseSet(newMatch: Boolean) {
         val t = testNames
-        useNames = if (t != null && newMatch && rng.nextBoolean()) t else keptNames
+        useNames = when {
+            !newMatch -> keptNames
+            rng.nextDouble() < controlShare -> NONE
+            t != null && rng.nextBoolean() -> t
+            else -> keptNames
+        }
         aim = load(useNames["aim"]!!, "aim")
         move = load(useNames["move"]!!, "move")
         rod = load(useNames["rod"]!!, "rod")

@@ -46,7 +46,12 @@ SETTINGS = os.path.join(HERE, "settings.json")
 
 FIRST_MODEL_MATCHES = 50      # matches recorded before the first model
 RETRAIN_EVERY = 40            # new matches before training again
-TEST_GAMES = 30               # games a new part plays before it's judged
+TEST_GAMES = 60               # games a new part plays before it's judged
+CONTROL_SHARE = 0.25          # share of matches always played fully hand-written, as the fixed yardstick
+KEEP_Z = 1.5                  # a new part must beat the kept setup by at least this many standard errors (about 93% sure)
+DRIFT_GAMES = 80              # kept-setup games compared with the hand-written yardstick
+DRIFT_Z = -1.5                # kept setup this far below the yardstick: back to hand-written
+JUDGE_VERSION = 2
 MIN_ROWS = 8000               # usable ticks needed to train aim / move
 MIN_CASTS = 40                # rod casts needed to learn when to rod
 MIN_HIT_CASTS = 60            # rod casts that hooked, needed to learn rod aim
@@ -476,7 +481,16 @@ def load_state():
         old = st or {}
         st = {"kept": {p: "none" for p in PARTS}, "testing": None, "next_version": old.get("next_version", 1),
               "trained_at_matches": old.get("trained_at_matches", 0), "next_part": 0, "delay": 3,
-              "history": old.get("history", [])}
+              "history": old.get("history", []), "judge": JUDGE_VERSION}
+    if st.get("judge", 1) < JUDGE_VERSION:
+        # the old judge kept parts on lucky streaks: start again from hand-written with the strict one
+        log("stricter judging: starting again from hand-written play (the models stay saved)")
+        st["history"].append({"part": "all", "model": tag(st["kept"]), "event": "reset for stricter judging",
+                              "time": time.strftime("%Y-%m-%d %H:%M")})
+        st["kept"] = dict(NONE)
+        st["testing"] = None
+        st["judge"] = JUDGE_VERSION
+        st["kept_since"] = int(time.time())
     return st
 
 
@@ -486,11 +500,11 @@ def save_state(st):
 
 
 def set_active(cfg, test=None):
-    """The kept parts, and the setup being tested: the mod picks one of the two at random for each match, so both
-    meet the same kind of opponents at the same times of day."""
+    """The kept parts, the setup being tested, and the hand-written yardstick: the mod picks one at random for each
+    match, so all of them meet the same kind of opponents at the same times of day."""
     tmp = ACTIVE + ".tmp"
     with open(tmp, "w") as fh:
-        json.dump(dict(cfg, test=test), fh)
+        json.dump(dict(cfg, test=test, control=CONTROL_SHARE), fh)
     os.replace(tmp, ACTIVE)
 
 
@@ -498,8 +512,45 @@ def count_matches():
     return len(glob.glob(os.path.join(REC, "match-*.csv")))
 
 
+NONE = {p: "none" for p in PARTS}
+
+
+def compare(a, b):
+    """Mean difference a - b and how many standard errors that is."""
+    a, b = np.array(a), np.array(b)
+    diff = a.mean() - b.mean()
+    se = np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b)) + 1e-9
+    return diff, diff / se
+
+
+def drift_check(st, results):
+    """The kept setup must not fall below plain hand-written play over the same period: if it does, clearly, start
+    over from hand-written (small lucky wins can pile up into a worse bot)."""
+    if st["kept"] == NONE:
+        return False
+    since = st.get("kept_since", 0)
+    k = [game_score(r) for r in results if r["model"] == tag(st["kept"]) and r["time"] >= since][-DRIFT_GAMES:]
+    c = [game_score(r) for r in results if r["model"] == tag(NONE) and r["time"] >= since][-DRIFT_GAMES // 2:]
+    if len(k) < DRIFT_GAMES // 2 or len(c) < 20:
+        return False
+    diff, z = compare(k, c)
+    if z > DRIFT_Z:
+        return False
+    log(f"kept setup {tag(st['kept'])} is clearly worse than hand-written ({diff:+.3f}, {z:.1f} SE): back to hand-written")
+    st["history"].append({"part": "all", "model": tag(st["kept"]), "event": "reset to hand-written",
+                          "diff": round(float(diff), 4), "time": time.strftime("%Y-%m-%d %H:%M")})
+    st["kept"] = dict(NONE)
+    st["kept_since"] = int(time.time())
+    st["testing"] = None
+    set_active(st["kept"])
+    save_state(st)
+    return True
+
+
 def step(st):
     results = read_results()
+    if drift_check(st, results):
+        return
     if st["testing"]:
         part, name = st["testing"]["part"], st["testing"]["name"]
         cand = dict(st["kept"]); cand[part] = name
@@ -507,18 +558,22 @@ def step(st):
         # only games from the same stretch of time: the new setup and the kept one, picked at random per match
         c = [game_score(r) for r in results if r["model"] == tag(cand) and r["time"] >= since]
         b = [game_score(r) for r in results if r["model"] == tag(st["kept"]) and r["time"] >= since]
+        ctl = [game_score(r) for r in results if r["model"] == tag(NONE) and r["time"] >= since]
         if len(c) < TEST_GAMES or len(b) < TEST_GAMES * 2 // 3:
             status(f"Testing {part} model {name}: {len(c)}/{TEST_GAMES} games with it, {len(b)} without it in the same time. Kept: {tag(st['kept'])}.")
             return
         mc, mb = float(np.mean(c)), float(np.mean(b))
-        keep = mc >= mb
+        diff, z = compare(c, b)
+        # keep only a clear improvement - not a lucky streak - and never anything below plain hand-written play
+        keep = z >= KEEP_Z and (len(ctl) < 15 or mc > float(np.mean(ctl)))
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
                               "vs_score": round(mb, 4), "kept": keep, "time": time.strftime("%Y-%m-%d %H:%M")})
         if keep:
-            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it: keeping it")
+            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it ({z:+.1f} SE): clearly better, keeping it")
             st["kept"][part] = name
+            st["kept_since"] = int(time.time())
         else:
-            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it: worse, switching back")
+            log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it ({z:+.1f} SE): not clearly better, dropped")
         st["testing"] = None
         set_active(st["kept"])
         save_state(st)

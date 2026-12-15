@@ -13,11 +13,13 @@ The trainer learns three things from the players who BEAT the bot (settings.json
 Each sees the whole situation: distance, height, both players' movement, health, items, rods, hits and swings, the
 last 2 seconds of the fight, and the duel mode.
 
-Every 40 matches it trains the next part (aim, move, rod in turn) on everything recorded so far. While a new part is
-being tested, each match the bot flips a coin: the kept setup or the new one. So both face the same kind of opponents
-at the same times of day. Once the new one has 30 games, it's kept if it scored at least as well (hits landed vs
-taken, and wins) as the kept setup over the same period, otherwise dropped. A kept part is the bar every later
-version has to beat, so it only ever keeps changes that helped.
+Every 40 matches it trains the next part (aim, move, rod in turn) on everything recorded so far. Each match the bot
+picks at random: plain hand-written play (a quarter of matches - the fixed yardstick), the kept setup, or the new part
+being tested. So they all face the same kind of opponents at the same times of day.
+  - A new part is kept only if, after 60 games, it beat the kept setup CLEARLY (not a lucky streak) and also beat
+    plain hand-written play.
+  - If the kept setup ever falls clearly below plain hand-written play, it goes back to hand-written and starts over.
+So the bot can't slowly get worse through a chain of lucky-looking wins.
 
 One-time setup
   1. Install Python from https://www.python.org/downloads/windows/ (tick "Add python.exe to PATH").
