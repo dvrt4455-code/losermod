@@ -5,15 +5,18 @@ The bot records every match here (recordings/): mainly the opponent - a real pla
 aim, what they hold and use (rod casts and hooks, bow shots, item switches, eating, potions, pearls), health on both
 sides, and who won.
 
-The trainer learns three things from the players who BEAT the bot (settings.json, "learn_from": "winners"; set it to
-"all" to learn from everyone):
-  aim    how they turn the camera in melee
-  move   how they move in a fight: pushing in, backing off, strafing, jumping, sprinting
-  rod    when they cast a rod, and how far ahead / how high they aim it (from casts that hooked)
-Each sees the whole situation: distance, height, both players' movement, health, items, rods, hits and swings, the
-last 2 seconds of the fight, and the duel mode.
+TACTICS (classic, the main part): in a fight, every 3 ticks the bot picks how to move (push in, push while strafing,
+hold distance while strafing, back off), what to do when its next hit lands (keep pressing, W-tap, S-tap, block-hit,
+long W-tap), whether to jump (stay grounded, jump in, jump-reset), whether to attack or hold fire (hit selecting), and
+whether to rod. It sees the moment: the opponent's knockback and fall, whether they're on target with their aim, who
+hit whom how recently, combos each way, sprint states, their click rhythm, rods, items in use, drops nearby, health,
+and the last 2 seconds. It learns from its OWN fights what each choice led to over the next 1.5 s (hits landed minus
+taken). In "explore" matches (settings.json "explore_share", 30% by default) it plays its usual style but tries other
+options now and then - that's what it learns from; those matches never count for or against a model.
 
-Every 40 matches it trains the next part (aim, move, rod in turn) on everything recorded so far. Each match the bot
+It also learns aim from players who BEAT it (settings.json "learn_from": "winners"; "all" = everyone).
+
+Every 40 matches it trains the next part (tactics, then aim, in turn) on everything recorded so far. Each match the bot
 picks at random: plain hand-written play (a quarter of matches - the fixed yardstick), the kept setup, or the new part
 being tested. So they all face the same kind of opponents at the same times of day.
   - A new part is kept only if, after 60 games, it beat the kept setup CLEARLY (not a lucky streak) and also beat

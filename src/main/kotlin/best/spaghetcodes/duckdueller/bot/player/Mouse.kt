@@ -184,8 +184,11 @@ object Mouse {
         return _runningAway
     }
 
+    /** Hit selecting (learned tactics): don't attack for now - let them swing first. */
+    @Volatile var holdFire = false
+
     private fun leftACFunc() {
-        if (DuckDueller.bot?.toggled() == true && leftAC) {
+        if (DuckDueller.bot?.toggled() == true && leftAC && !holdFire) {
             if (!DuckDueller.mc.thePlayer.isUsingItem) {
                 val minCPS = DuckDueller.config?.minCPS ?: 10
                 val maxCPS = DuckDueller.config?.maxCPS ?: 14

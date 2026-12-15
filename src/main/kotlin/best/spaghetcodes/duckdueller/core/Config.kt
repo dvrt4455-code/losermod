@@ -129,6 +129,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Learned Tactics",
+        description = "Classic: in fights, choose how to move, reset sprint (W-tap, S-tap, block-hit), jump, hit-select and rod from what the bot learned works, and keep trying options out to learn more.",
+        category = "Learning",
+    )
+    var learnedTactics = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Learned Rod",
         description = "Decide when to rod and where to aim it the way the learned model says, once there is one.",
         category = "Learning",

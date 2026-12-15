@@ -48,7 +48,9 @@ object Learn {
                // what they hold and do with it (recorded for learning rods, bows, switches, eating, timing)
                val item: Int = 0, val use: Int = 0, val hp: Float = 0f,
                val hook: Int = 0, val hookX: Double = 0.0, val hookY: Double = 0.0, val hookZ: Double = 0.0,
-               val arrow: Int = 0, val thrown: Int = 0)
+               val arrow: Int = 0, val thrown: Int = 0,
+               // drops next to us (only for the bot itself): 1 front, 2 back, 4 left, 8 right
+               val edges: Int = 0)
 
     /** Item kinds: 0 nothing, 1 sword, 2 rod, 3 bow, 4 golden apple, 5 potion, 6 other food, 7 block, 8 axe,
      *  9 pickaxe, 10 ender pearl, 11 other. */
@@ -114,11 +116,13 @@ object Learn {
             e.onGround, e.hurtTime, swing, e.isSprinting, e.isSneaking, e.isBlocking,
             itemKind(e.heldItem), if (e.isUsingItem) e.itemInUseDuration.coerceAtLeast(1) else 0, e.health,
             hookState, h?.posX ?: 0.0, h?.posY ?: 0.0, h?.posZ ?: 0.0,
-            if (e in shotArrow) 1 else 0, threw[e] ?: 0)
+            if (e in shotArrow) 1 else 0, threw[e] ?: 0,
+            if (e === mc.thePlayer) Tactics.edges(e) else 0)
     }
 
     // ------------------------------------------------------------------ capture (once per tick)
     private var capturedTick = -1
+    private var pendingRow: Triple<Int, Snap, Snap>? = null
     private val selfHist = ArrayList<Snap>() // newest first, up to 48
     private val oppHist = ArrayList<Snap>()
     private var histOpp: EntityPlayer? = null
@@ -165,7 +169,7 @@ object Learn {
             if (p.hurtTime > selfHurtLast) hitsTaken++
         }
         oppHurtLast = o.hurtTime; selfHurtLast = p.hurtTime
-        record(tick, s, t)
+        pendingRow = Triple(tick, s, t) // written after this tick's decisions (onTick)
     }
 
     // ------------------------------------------------------------------ features (keep identical to trainer.py)
@@ -255,28 +259,31 @@ object Learn {
         }
     }
 
-    private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double)
+    private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double, val params: Map<String, Double>? = null)
 
     private val parts = HashMap<String, Part?>() // loaded files by name (null = failed)
-    private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none")
+    private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none")
     private var testNames: Map<String, String>? = null
     private var useNames = keptNames
     private var aim: Part? = null
     private var move: Part? = null
     private var rod: Part? = null
+    private var tac: Part? = null
+    private var tacName = "none"
+    private var exploreShare = 0.0
     private var activeMtime = -1L
     private var activeCheckAt = 0L
     private val rng = Random()
 
     /** "a:aim-v3|m:none|r:none": which parts this match really uses (a part that failed to load counts as none). */
-    fun tag() = "a:${aim?.name ?: "none"}|m:${move?.name ?: "none"}|r:${rod?.name ?: "none"}"
+    fun tag() = "a:${aim?.name ?: "none"}|m:${move?.name ?: "none"}|r:${rod?.name ?: "none"}|t:${tacName}"
 
     private fun arr(j: com.google.gson.JsonArray) = DoubleArray(j.size()) { j[it].asDouble }
 
     private fun names(o: JsonObject?): Map<String, String>? {
         if (o == null) return null
         fun n(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString ?: "none"
-        return mapOf("aim" to n("aim"), "move" to n("move"), "rod" to n("rod"))
+        return mapOf("aim" to n("aim"), "move" to n("move"), "rod" to n("rod"), "tac" to n("tac"))
     }
 
     /** Re-reads active.json when it changed (checked every few seconds). */
@@ -292,6 +299,7 @@ object Learn {
             keptNames = names(j) ?: keptNames
             testNames = j.get("test")?.takeIf { it.isJsonObject }?.asJsonObject?.let { names(it) }
             controlShare = j.get("control")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
+            exploreShare = j.get("explore")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
             if (recFile == null) chooseSet(false) // between matches: switch now; during a match: at the next one
         } catch (e: Exception) {
             ChatUtils.info("Learning: couldn't read active.json (${e.message})")
@@ -299,7 +307,7 @@ object Learn {
     }
 
     private var controlShare = 0.0
-    private val NONE = mapOf("aim" to "none", "move" to "none", "rod" to "none")
+    private val NONE = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none")
 
     /**
      * For each match: plain hand-written play (a fixed share, the yardstick everything is compared with), the kept
@@ -307,15 +315,23 @@ object Learn {
      */
     private fun chooseSet(newMatch: Boolean) {
         val t = testNames
+        val r = rng.nextDouble()
+        var explore = false
         useNames = when {
             !newMatch -> keptNames
-            rng.nextDouble() < controlShare -> NONE
+            r < controlShare -> NONE
+            // trying fight options out, to learn what works (judged separately: never counts for or against a model)
+            r < controlShare + exploreShare -> { explore = true; keptNames }
             t != null && rng.nextBoolean() -> t
             else -> keptNames
         }
         aim = load(useNames["aim"]!!, "aim")
         move = load(useNames["move"]!!, "move")
         rod = load(useNames["rod"]!!, "rod")
+        tac = if (explore) null else load(useNames["tac"] ?: "none", "tac")
+        tacName = if (explore) "explore" else (tac?.name ?: "none")
+        val tn = tac?.nets?.get("main")
+        Tactics.use(if (tn != null) { x: DoubleArray -> tn.run(x) } else null, explore)
     }
 
     private fun load(name: String, kind: String): Part? {
@@ -355,11 +371,14 @@ object Learn {
         for (tj in tests) {
             val t = tj.asJsonObject
             fun snaps(a: com.google.gson.JsonArray) = a.map { s ->
-                val v = arr(s.asJsonArray) // x y z yaw pitch ground hurt swing hp item hook
-                Snap(v[0], v[1], v[2], v[3].toFloat(), v[4].toFloat(), v[5] > 0.5, v[6].toInt(), v[7] > 0.5, false, false, false,
-                    item = v[9].toInt(), hp = v[8].toFloat(), hook = v[10].toInt())
+                val v = arr(s.asJsonArray) // x y z yaw pitch ground hurt swing hp item hook (sprint use)
+                Snap(v[0], v[1], v[2], v[3].toFloat(), v[4].toFloat(), v[5] > 0.5, v[6].toInt(), v[7] > 0.5,
+                    v.size > 11 && v[11] > 0.5, false, false,
+                    item = v[9].toInt(), hp = v[8].toFloat(), hook = v[10].toInt(), use = if (v.size > 12) v[12].toInt() else 0)
             }
-            val f = features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt)
+            val tactics = j.get("kind")?.asString == "tac"
+            val f = if (tactics) Tactics.features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt, t.get("edges").asInt)
+                else features(snaps(t.getAsJsonArray("s")), snaps(t.getAsJsonArray("t")), t.get("mode").asInt)
             val fe = arr(t.getAsJsonArray("f"))
             for (i in f.indices) if (Math.abs(f[i] - fe[i]) > 1e-3) return false
             for ((k, oj) in t.getAsJsonObject("out").entrySet()) {
@@ -448,6 +467,15 @@ object Learn {
             !best.spaghetcodes.duckdueller.bot.player.Mouse.isUsingProjectile() &&
             !best.spaghetcodes.duckdueller.bot.player.Mouse.isUsingPotion() &&
             !best.spaghetcodes.duckdueller.bot.player.Mouse.isRunningAway()
+        if (Tactics.active() && p != null && StateManager.state == StateManager.States.PLAYING && DuckDueller.bot?.toggled() == true) {
+            capture()
+            val o = opponent()
+            if (o != null && selfHist.size >= 2) {
+                val d = sqrt((selfHist[0].x - oppHist[0].x).let { it * it } + (selfHist[0].z - oppHist[0].z).let { it * it })
+                Tactics.tick(p, selfHist, oppHist, modeIndex(), selfHist[0].edges, d in 5.7..6.5 || d in 9.0..9.5)
+            }
+            return
+        }
         val f = if (ok) myFeatures() else null
         if (f == null || f[2] * 6.0 > 8.0 || n == null || p == null) {
             if (best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl) best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
@@ -483,8 +511,9 @@ object Learn {
     private var rodDecision = false
 
     fun rodNow(): Boolean? {
-        if (DuckDueller.config?.learnedRod == false) return null
         refreshModel()
+        if (Tactics.active()) Tactics.rodNow()?.let { return it }
+        if (DuckDueller.config?.learnedRod == false) return null
         val r = rod ?: return null
         val n = r.nets["cast"] ?: return null
         val p = mc.thePlayer ?: return null
@@ -528,7 +557,10 @@ object Learn {
         if (DuckDueller.config?.learnRecord == false) return
         if (StateManager.state != StateManager.States.PLAYING) return
         if (recFile == null) startRecording()
-        rows.append(tick).append(',').append(snapCsv(self)).append(',').append(snapCsv(opp)).append('\n')
+        rows.append(tick).append(',').append(snapCsv(self)).append(',').append(snapCsv(opp))
+        val dec = Tactics.recorded
+        for (i in 0 until 5) rows.append(',').append(dec[i])
+        rows.append(',').append(Tactics.recordedExplore).append(',').append(self.edges).append('\n')
         val now = System.currentTimeMillis()
         if (now - lastFlush > 5000) flush()
     }
@@ -541,7 +573,7 @@ object Learn {
             "item", "use", "hp", "hook", "hookx", "hooky", "hookz", "arrow", "thrown")
         rows.setLength(0)
         rows.append("# losermod-learn v3 model=").append(matchModel).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
-        rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append('\n')
+        rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append(",dmove,dhit,djump,dclick,drod,explore,edges\n")
         lastFlush = System.currentTimeMillis()
     }
 
@@ -586,6 +618,7 @@ object Learn {
         if (playing && !wasPlaying) {
             // a new match: kept parts, or (half the time, while one is tested) the setup being tested
             refreshModel()
+            Tactics.stop()
             chooseSet(true)
             matchModel = tag()
             hitsLanded = 0; hitsTaken = 0
@@ -594,7 +627,10 @@ object Learn {
         if (playing) {
             capture()
             moveTick()
+            pendingRow?.let { record(it.first, it.second, it.third) }
+            pendingRow = null
         } else {
+            Tactics.stop()
             best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
             if (recFile != null && StateManager.state == StateManager.States.LOBBY) matchResult(null) // left without a result
         }

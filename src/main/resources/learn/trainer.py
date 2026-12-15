@@ -55,13 +55,14 @@ JUDGE_VERSION = 2
 MIN_ROWS = 8000               # usable ticks needed to train aim / move
 MIN_CASTS = 40                # rod casts needed to learn when to rod
 MIN_HIT_CASTS = 60            # rod casts that hooked, needed to learn rod aim
-PARTS = ["aim", "move", "rod"]
+PARTS = ["aim", "move", "rod", "tac"]
+TRAIN_PARTS = ["tac", "aim"]  # trained in turn (move / rod nets are superseded by the tactics)
 HIST = 41                     # ticks of history the features look at (2 s)
 N_FEATURES = 37
 MODES = ["Classic", "OP", "Combo", "Boxing", "Sumo"]
 ROD_AIM_IDX = [2, 3, 4, 5, 6, 7, 8, 13, 14, 25, 30, 32, 33, 34, 35, 36]
 SNAP_COLS = ["x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "hp", "item", "hook"]
-DEFAULTS = {"hp": 20.0, "item": 1.0, "hook": 0.0, "swing": 0.0, "sprint": 0.0}
+DEFAULTS = {"hp": 20.0, "item": 1.0, "hook": 0.0, "swing": 0.0, "sprint": 0.0, "use": 0.0}
 
 
 def log(msg):
@@ -183,10 +184,10 @@ def read_match(path):
     return cols, result
 
 
-def windows(cols, idx, prefix, back):
+def windows(cols, idx, prefix, back, snap_cols=None):
     seg = cols["_seg"][idx]
     I = np.maximum(idx[:, None] - back - np.arange(HIST)[None, :], seg[:, None])
-    return {c: cols[prefix + c][I] for c in SNAP_COLS}
+    return {c: cols[prefix + c][I] for c in (snap_cols or SNAP_COLS)}
 
 
 def match_rows(cols, delay):
@@ -207,6 +208,15 @@ def match_weights(cols, result, idx):
     k = np.ones(81)
     trade = np.convolve(rise_b, k, "same") - np.convolve(rise_h, k, "same")
     return base * np.exp(0.25 * np.clip(trade[idx], -4, 4))
+
+
+def explore_share():
+    """settings.json "explore_share": the share of matches where the tactics try options out (to learn what works)."""
+    try:
+        with open(SETTINGS) as fh:
+            return float(json.load(fh).get("explore_share", 0.3))
+    except (OSError, ValueError):
+        return 0.3
 
 
 def learn_from():
@@ -436,9 +446,175 @@ def train_part(part, matches, version, delay):
     return model, None
 
 
+# ---------------------------------------------------------------- tactics: the bot's own fight decisions
+# Every few ticks in a fight the bot picks one option per head; what followed in the next 1.5 s (hits landed minus
+# hits taken, sooner counting more) is how good that choice was in that situation. The network learns to predict it
+# for every option, and the bot then picks the best one (exploring a little). Keep these identical to Tactics.kt.
+TAC_HEADS = [("move", 6), ("hit", 5), ("jump", 3), ("click", 2), ("rod", 2)]
+N_TAC = N_FEATURES + 24
+TAC_SNAP = SNAP_COLS + ["sprint", "use"]
+MIN_DECISIONS = 15000
+GAMMA = 0.93
+HORIZON = 30
+
+
+def tac_features(s, t, mode, edges):
+    """The 37 situation inputs (bot = subject) plus 24 more about the exchange right now. edges: (n,) bitmask of
+    drops next to the bot (1 front, 2 back, 4 left, 8 right)."""
+    f0 = features(s, t, mode)
+    n = len(mode)
+    f = np.zeros((n, N_TAC))
+    f[:, :N_FEATURES] = f0
+    e = N_FEATURES
+    dx, dz = t["x"][:, 0] - s["x"][:, 0], t["z"][:, 0] - s["z"][:, 0]
+    h = np.maximum(np.sqrt(dx * dx + dz * dz), 1e-6)
+    # where they're looking: are they on us?
+    yaw_to_us = np.degrees(np.arctan2(-dz, -dx)) - 90.0
+    pitch_to_us = -np.degrees(np.arctan2(s["y"][:, 0] + 1.2 - (t["y"][:, 0] + 1.62), h))
+    f[:, e + 0] = wrap(yaw_to_us - t["yaw"][:, 0]) / 30.0
+    f[:, e + 1] = (pitch_to_us - t["pitch"][:, 0]) / 30.0
+    tvx, tvz = t["x"][:, 0] - t["x"][:, 1], t["z"][:, 0] - t["z"][:, 1]
+    f[:, e + 2] = np.sqrt(tvx * tvx + tvz * tvz) * 5.0
+    f[:, e + 3] = (t["y"][:, 0] - t["y"][:, 1]) * 5.0
+    f[:, e + 4] = (s["y"][:, 0] - s["y"][:, 1]) * 5.0
+    th = t["hurt"][:, :40] > t["hurt"][:, 1:41]   # they got hit (k ticks ago)
+    sh = s["hurt"][:, :40] > s["hurt"][:, 1:41]   # we got hit
+    since_t = np.where(th[:, :21].any(1), th[:, :21].argmax(1), 20)
+    since_s = np.where(sh[:, :21].any(1), sh[:, :21].argmax(1), 20)
+    f[:, e + 5] = since_t / 20.0
+    f[:, e + 6] = since_s / 20.0
+    f[:, e + 7] = th[:, :10].sum(1) / 3.0
+    f[:, e + 8] = sh[:, :10].sum(1) / 3.0
+    k = np.arange(40)[None, :]
+    since_s40 = np.where(sh.any(1), sh.argmax(1), 40)[:, None]
+    since_t40 = np.where(th.any(1), th.argmax(1), 40)[:, None]
+    f[:, e + 9] = (th & (k < since_s40)).sum(1) / 5.0    # our combo: hits since we were last hit
+    f[:, e + 10] = (sh & (k < since_t40)).sum(1) / 5.0   # their combo on us
+    f[:, e + 11] = s["sprint"][:, 0]
+    f[:, e + 12] = t["sprint"][:, 0]
+    tsw = t["swing"][:, :21] > 0.5
+    f[:, e + 13] = tsw[:, :20].sum(1) / 10.0
+    f[:, e + 14] = np.where(tsw.any(1), tsw.argmax(1), 20) / 20.0
+    f[:, e + 15] = t["use"][:, 0] > 0
+    f[:, e + 16] = s["use"][:, 0] > 0
+    f[:, e + 17] = t["hook"][:, 0] == 1
+    f[:, e + 18] = s["hook"][:, 0] == 3
+    for b in range(4):
+        f[:, e + 19 + b] = (edges.astype(int) >> b) & 1
+    f[:, e + 23] = (t["ground"][:, 0] < 0.5) & (t["y"][:, 0] - t["y"][:, 1] < 0)
+    return f
+
+
+def build_tac(matches):
+    out = []
+    for cols, result in matches:
+        if "dmove" not in cols:
+            continue
+        seg = cols["_seg"]
+        n = len(seg)
+        dec = np.where(cols["dmove"] >= 0)[0]
+        dec = dec[dec + HORIZON < n]
+        dec = dec[seg[dec + HORIZON] == seg[dec]]
+        if len(dec) == 0:
+            continue
+        S, T = windows(cols, dec, "b_", 0, TAC_SNAP), windows(cols, dec, "h_", 0, TAC_SNAP)
+        f = tac_features(S, T, np.full(len(dec), cols["_mode"]), cols["edges"][dec])
+        landed = np.r_[0, np.diff(cols["h_hurt"]) > 0].astype(float)   # the human got hit: we landed one
+        taken = np.r_[0, np.diff(cols["b_hurt"]) > 0].astype(float)
+        g = GAMMA ** np.arange(HORIZON)
+        r = np.array([(g * (landed[i + 1:i + 1 + HORIZON] - taken[i + 1:i + 1 + HORIZON])).sum() for i in dec])
+        a = np.stack([cols["dmove"][dec], cols["dhit"][dec], cols["djump"][dec], cols["dclick"][dec], cols["drod"][dec]], 1)
+        y = np.concatenate([a, r[:, None]], 1)
+        w = np.where(cols["explore"][dec] > 0, 1.5, 1.0)  # tried options teach the most
+        raw = (S, T, np.full(len(dec), cols["_mode"]), cols["edges"][dec])
+        out.append((f, y, w, raw))
+    return out
+
+
+def train_tac(matches, version):
+    import torch
+    data = build_tac(matches)
+    rows = sum(len(d[0]) for d in data)
+    if rows < MIN_DECISIONS:
+        return None, f"not enough fight decisions for tactics yet ({rows}, need {MIN_DECISIONS})"
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(version)
+    rs = np.random.RandomState(version)
+    order = rs.permutation(len(data))
+    n_val = max(1, len(data) // 10)
+    cat = lambda m, i: np.concatenate([data[j][i] for j in m])
+    xt, yt, wt = cat(order[n_val:], 0), cat(order[n_val:], 1), cat(order[n_val:], 2)
+    xv, yv, wv = cat(order[:n_val], 0), cat(order[:n_val], 1), cat(order[:n_val], 2)
+    mean, std = xt.mean(0), xt.std(0) + 1e-3
+    T = lambda a: torch.tensor(a, dtype=torch.float32, device=dev)
+    xt_, yt_, wt_ = T((xt - mean) / std), T(yt), T(wt)
+    xv_, yv_, wv_ = T((xv - mean) / std), T(yv), T(wv)
+    n_out = sum(k for _, k in TAC_HEADS)
+    hidden = 256
+    net = torch.nn.Sequential(torch.nn.Linear(N_TAC, hidden), torch.nn.ReLU(), torch.nn.Linear(hidden, hidden), torch.nn.ReLU(),
+                              torch.nn.Linear(hidden, n_out)).to(dev)
+    opt = torch.optim.Adam(net.parameters(), lr=1e-3, weight_decay=1e-5)
+    offs = np.cumsum([0] + [k for _, k in TAC_HEADS])
+
+    def loss_fn(out, y, w):
+        total = 0
+        for hi in range(len(TAC_HEADS)):
+            a = y[:, hi].long()
+            valid = a >= 0
+            if valid.sum() == 0:
+                continue
+            q = out[valid, offs[hi]:offs[hi + 1]].gather(1, a[valid][:, None])[:, 0]
+            total = total + ((q - y[valid, -1]) ** 2 * w[valid]).sum() / w[valid].sum()
+        return total
+
+    best, best_state, bad = 1e9, None, 0
+    for _ in range(200):
+        net.train()
+        perm = torch.randperm(len(xt_), device=dev)
+        for i in range(0, len(perm), 4096):
+            b = perm[i:i + 4096]
+            opt.zero_grad()
+            loss_fn(net(xt_[b]), yt_[b], wt_[b]).backward()
+            opt.step()
+        net.eval()
+        with torch.no_grad():
+            v = float(loss_fn(net(xv_), yv_, wv_))
+        if v < best - 1e-4:
+            best, bad = v, 0
+            best_state = {k: x.detach().clone() for k, x in net.state_dict().items()}
+        else:
+            bad += 1
+            if bad >= 8:
+                break
+    net.load_state_dict(best_state)
+    net = net.cpu().eval()
+    run = lambda f: net(torch.tensor((f - mean) / std, dtype=torch.float32)).detach().numpy()
+    lin = [m for m in net if isinstance(m, torch.nn.Linear)]
+    js = {"mean": mean.astype(float).tolist(), "std": std.astype(float).tolist(),
+          "layers": [{"w": m.weight.detach().numpy().astype(float).tolist(), "b": m.bias.detach().numpy().astype(float).tolist()} for m in lin]}
+    # what it learned, in words: for each head, how often each option comes out best
+    q = run(np.concatenate([d[0] for d in data]))
+    prefs = {}
+    for hi, (hn, k) in enumerate(TAC_HEADS):
+        best_a = q[:, offs[hi]:offs[hi + 1]].argmax(1)
+        prefs[hn] = [round(float((best_a == a).mean()), 3) for a in range(k)]
+    tests = []
+    for _ in range(6):
+        S, Tt, mode, edges = random.choice(data)[3]
+        j = random.randrange(len(mode))
+        snap = lambda d: [[float(d[c][j, kk]) for c in TAC_SNAP] for kk in range(HIST)]
+        one = lambda d: {c: d[c][j:j + 1] for c in TAC_SNAP}
+        f = tac_features(one(S), one(Tt), mode[j:j + 1], edges[j:j + 1])
+        tests.append({"s": snap(S), "t": snap(Tt), "mode": int(mode[j]), "edges": int(edges[j]), "f": f[0].tolist(),
+                      "out": {"main": run(f)[0].astype(float).tolist()}})
+    model = {"kind": "tac", "version": version, "rows": int(rows), "val_loss": best, "heads": TAC_HEADS,
+             "nets": {"main": js}, "prefs": prefs, "tests": tests}
+    return model, None
+
+
 # ---------------------------------------------------------------- results and judging
 def tag(cfg):
-    return f"a:{cfg['aim']}|m:{cfg['move']}|r:{cfg['rod']}"
+    return f"a:{cfg['aim']}|m:{cfg['move']}|r:{cfg['rod']}|t:{cfg['tac']}"
 
 
 def read_results():
@@ -455,6 +631,8 @@ def read_results():
                 tm = int(p[0])
                 if m == "none":  # older format: nothing learned in use
                     m = "a:none|m:none|r:none"
+                if "|t:" not in m:
+                    m += "|t:none"
                 out.append({"time": tm, "model": m, "won": None if p[2] == "" else int(p[2]), "landed": int(p[3]), "taken": int(p[4])})
             except ValueError:
                 pass
@@ -482,6 +660,8 @@ def load_state():
         st = {"kept": {p: "none" for p in PARTS}, "testing": None, "next_version": old.get("next_version", 1),
               "trained_at_matches": old.get("trained_at_matches", 0), "next_part": 0, "delay": 3,
               "history": old.get("history", []), "judge": JUDGE_VERSION}
+    for p in PARTS:
+        st["kept"].setdefault(p, "none")
     if st.get("judge", 1) < JUDGE_VERSION:
         # the old judge kept parts on lucky streaks: start again from hand-written with the strict one
         log("stricter judging: starting again from hand-written play (the models stay saved)")
@@ -504,7 +684,7 @@ def set_active(cfg, test=None):
     match, so all of them meet the same kind of opponents at the same times of day."""
     tmp = ACTIVE + ".tmp"
     with open(tmp, "w") as fh:
-        json.dump(dict(cfg, test=test, control=CONTROL_SHARE), fh)
+        json.dump(dict(cfg, test=test, control=CONTROL_SHARE, explore=explore_share()), fh)
     os.replace(tmp, ACTIVE)
 
 
@@ -589,13 +769,15 @@ def step(st):
     log(f"training on {n} matches")
     matches = read_all()
     # the next part in turn that has enough material
-    for k in range(len(PARTS)):
-        part = PARTS[(st["next_part"] + k) % len(PARTS)]
-        if part == "aim":
-            st["delay"] = pick_delay(matches)
+    for k in range(len(TRAIN_PARTS)):
+        part = TRAIN_PARTS[(st.get("next_part", 0) + k) % len(TRAIN_PARTS)]
         v = st["next_version"]
         t0 = time.time()
-        model, why = train_part(part, matches, v, st["delay"])
+        if part == "tac":
+            model, why = train_tac(matches, v)
+        else:
+            st["delay"] = pick_delay(matches)
+            model, why = train_part(part, matches, v, st["delay"])
         if model is None:
             log("  " + why)
             continue
@@ -603,10 +785,17 @@ def step(st):
         os.makedirs(MODELS, exist_ok=True)
         with open(os.path.join(MODELS, name + ".json"), "w") as fh:
             json.dump(model, fh)
-        extra = f", {model.get('hit_casts', 0)} casts that hooked" if part == "rod" else ""
-        log(f"trained {name} (reaction delay {st['delay']} ticks, {model['rows']} ticks{extra}, {time.time() - t0:.0f} s); testing it")
+        if part == "tac":
+            log(f"trained {name} ({model['rows']} fight decisions, {time.time() - t0:.0f} s); testing it")
+            names = {"move": ["push", "push+left", "push+right", "hold+left", "hold+right", "back off"],
+                     "hit": ["keep pressing", "W-tap", "S-tap", "block-hit", "long W-tap"],
+                     "jump": ["stay grounded", "jump in", "jump-reset"], "click": ["attack", "hold fire"], "rod": ["no rod", "rod"]}
+            for hn, pr in model["prefs"].items():
+                log("  best " + hn + ": " + ", ".join(f"{names[hn][i]} {p * 100:.0f}%" for i, p in enumerate(pr)))
+        else:
+            log(f"trained {name} (reaction delay {st['delay']} ticks, {model['rows']} ticks, {time.time() - t0:.0f} s); testing it")
         st["next_version"] = v + 1
-        st["next_part"] = (PARTS.index(part) + 1) % len(PARTS)
+        st["next_part"] = (TRAIN_PARTS.index(part) + 1) % len(TRAIN_PARTS)
         st["trained_at_matches"] = n
         st["testing"] = {"part": part, "name": name, "since": int(time.time())}
         save_state(st)
@@ -638,7 +827,7 @@ def main():
     save_state(st)
     if not os.path.exists(SETTINGS):
         with open(SETTINGS, "w") as fh:
-            json.dump({"learn_from": "winners"}, fh, indent=1)
+            json.dump({"learn_from": "winners", "explore_share": 0.3}, fh, indent=1)
     test = None
     if st["testing"]:
         test = dict(st["kept"]); test[st["testing"]["part"]] = st["testing"]["name"]
