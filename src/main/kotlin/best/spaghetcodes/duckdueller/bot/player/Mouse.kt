@@ -38,6 +38,11 @@ object Mouse {
     // then a jump back down after the cast). here: one step per game tick that starts gently, gets smaller as it
     // arrives, and is spread smoothly over the rendered frames; after the cast it eases back down to their body
     @Volatile var rodSettleUntil = 0L
+    // relaxed aim at range
+    private var looseCorrecting = false
+    private var looseOffYaw = 0f
+    private var looseOffPitch = 0f
+
     private var rodLastTick = -1
     private var lastStepYaw = 0f
     private var lastStepPitch = 0f
@@ -281,6 +286,36 @@ object Mouse {
                         return
                     }
                 }
+
+                // far away (and no bow): look their general way like a person does, not a locked-on tracker. Let the
+                // crosshair sit loosely; only when they've drifted clearly off, turn back toward roughly where they are
+                // (eased, stopping a bit short), then relax again.
+                val dist = EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)
+                if (DuckDueller.config?.relaxedFarAim != false && !_usingProjectile && !_usingPotion && !_runningAway &&
+                    dist > (DuckDueller.config?.relaxedAimDistance ?: 8)) {
+                    val tol = (6f + (dist - (DuckDueller.config?.relaxedAimDistance ?: 8)) * 0.8f).coerceIn(6f, 25f)
+                    val ey = dyaw + looseOffYaw
+                    val ep = dpitch + looseOffPitch
+                    if (!looseCorrecting && (abs(ey) > tol || abs(ep) > tol * 1.6f)) {
+                        looseCorrecting = true
+                        // aim somewhere near them, not dead centre
+                        looseOffYaw = RandomUtils.randomDoubleInRange(-tol * 0.35, tol * 0.35).toFloat()
+                        looseOffPitch = RandomUtils.randomDoubleInRange(-tol * 0.3, tol * 0.5).toFloat()
+                    }
+                    if (looseCorrecting) {
+                        val ty = dyaw + looseOffYaw
+                        val tp = dpitch + looseOffPitch
+                        if (abs(ty) < tol * 0.3f && abs(tp) < tol * 0.5f) {
+                            looseCorrecting = false
+                        } else {
+                            val k = RandomUtils.randomDoubleInRange(0.12, 0.25).toFloat()
+                            DuckDueller.mc.thePlayer.rotationYaw += (ty * k).coerceIn(-maxRotH, maxRotH)
+                            DuckDueller.mc.thePlayer.rotationPitch += (tp * k).coerceIn(-maxRotV, maxRotV)
+                        }
+                    }
+                    return
+                }
+                looseCorrecting = false
 
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {

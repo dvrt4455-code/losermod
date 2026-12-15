@@ -87,6 +87,24 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Relaxed Far Aim",
+        description = "When the opponent is far (and no bow is drawn), just look their general way and correct now and then, instead of locking on every tick.",
+        category = "Combat",
+    )
+    var relaxedFarAim = true
+
+    @Property(
+        type = PropertyType.SLIDER,
+        name = "Relaxed Aim Distance",
+        description = "Beyond this many blocks, aim loosely (Relaxed Far Aim).",
+        category = "Combat",
+        min = 5,
+        max = 20
+    )
+    var relaxedAimDistance = 8
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Record Matches For Learning",
         description = "Save every match (the opponent's movement and aim, and who won) to config/losermod-learn/recordings for the trainer to learn from.",
         category = "Learning",
