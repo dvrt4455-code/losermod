@@ -91,12 +91,18 @@ object Mouse {
         val p = DuckDueller.mc.thePlayer ?: return 0f
         val o = DuckDueller.bot?.opponent() ?: return 0f
         val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
-        val vx = (o.posX - o.lastTickPosX).coerceIn(-0.45, 0.45)
-        val vz = (o.posZ - o.lastTickPosZ).coerceIn(-0.45, 0.45)
+        // their sideways speed, smoothed over 2 ticks (a single tick of interpolated movement is jumpy)
+        val n = strafeHist.size
+        val vx = (if (n >= 3) (strafeHist[n - 1][0] - strafeHist[n - 3][0]) / 2.0 else o.posX - o.lastTickPosX).coerceIn(-0.45, 0.45)
+        val vz = (if (n >= 3) (strafeHist[n - 1][1] - strafeHist[n - 3][1]) / 2.0 else o.posZ - o.lastTickPosZ).coerceIn(-0.45, 0.45)
         val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
         val dist = kotlin.math.sqrt(dx * dx + dz * dz)
-        val ticks = ((dist / 1.4).coerceIn(1.0, 8.0) + ping.coerceIn(0, 400) / 50.0) *
+        var ticks = ((dist / 1.4).coerceIn(1.0, 8.0) + ping.coerceIn(0, 400) / 50.0) *
             best.spaghetcodes.duckdueller.learn.Tune.p("rod_lead")
+        // strafers turn around: lead only as far as they usually keep going one way (their typical run so far this
+        // fight, minus how long this run has already lasted) - past that the lead would overshoot their switch
+        val left = (strafeRunAvg - strafeRunNow).coerceAtLeast(1.5)
+        ticks = minOf(ticks, left)
         val now = Math.toDegrees(kotlin.math.atan2(dz, dx))
         val then = Math.toDegrees(kotlin.math.atan2(dz + vz * ticks, dx + vx * ticks))
         return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-25f, 25f)
@@ -134,6 +140,33 @@ object Mouse {
     }
 
     /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
+    // ---- their strafing: positions of the last ticks, how long they keep going one way, how long this run has lasted
+    private val strafeHist = ArrayList<DoubleArray>()
+    @Volatile private var strafeRunAvg = 8.0
+    @Volatile private var strafeRunNow = 0.0
+    private var strafeSign = 0
+
+    private fun trackStrafe() {
+        val p = DuckDueller.mc.thePlayer ?: return
+        val o = DuckDueller.bot?.opponent() ?: run { strafeHist.clear(); strafeRunAvg = 8.0; strafeRunNow = 0.0; strafeSign = 0; return }
+        strafeHist.add(doubleArrayOf(o.posX, o.posZ))
+        if (strafeHist.size > 6) strafeHist.removeAt(0)
+        if (strafeHist.size < 2) return
+        val a = strafeHist[strafeHist.size - 2]; val b = strafeHist[strafeHist.size - 1]
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        val d = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.1)
+        // sideways = across our line of sight to them
+        val lat = ((b[0] - a[0]) * (-dz / d) + (b[1] - a[1]) * (dx / d))
+        val sg = if (lat > 0.04) 1 else if (lat < -0.04) -1 else 0
+        strafeRunNow += 1.0
+        if (sg != 0 && strafeSign != 0 && sg != strafeSign) {
+            // a switch: fold this run's length into the average (recent runs count more)
+            strafeRunAvg = (strafeRunAvg * 0.7 + strafeRunNow.coerceIn(2.0, 40.0) * 0.3)
+            strafeRunNow = 0.0
+        }
+        if (sg != 0) strafeSign = sg
+    }
+
     private fun rodStep(rotations: FloatArray, maxRotH: Float, maxRotV: Float, lookRand: Double) {
         val player = DuckDueller.mc.thePlayer
         if (player.ticksExisted == rodLastTick) return
@@ -305,6 +338,7 @@ object Mouse {
 
     @SubscribeEvent
     fun onTick(ev: TickEvent.ClientTickEvent) {
+        if (ev.phase == TickEvent.Phase.START && DuckDueller.mc.thePlayer != null && DuckDueller.bot?.toggled() == true) trackStrafe()
         if (DuckDueller.mc.thePlayer != null && DuckDueller.bot?.toggled() == true) {
             if (leftAC) {
                 leftACFunc()

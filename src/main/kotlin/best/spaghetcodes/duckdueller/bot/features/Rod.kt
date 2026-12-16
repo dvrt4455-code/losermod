@@ -31,40 +31,58 @@ interface Rod {
         TimeUtils.setTimeout(fun () {
             Inventory.setInvItem("rod")
             HumanCheck.rodSwitched()
-            TimeUtils.setTimeout(fun () {
-                // never right-click anything but the rod (that's the sword block / wrong-item click)
-                val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
-                if (!held.contains("fishing")) {
-                    Mouse.setUsingProjectile(false)
-                    Mouse.rodAiming = false
-                    Inventory.setInvItem("sword")
-                    RodState.busySince = 0L
-                    if (StateManager.state == StateManager.States.PLAYING) Mouse.startLeftAC()
-                    return
-                }
-                HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
-                val r = if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
-                Mouse.rClick(r)
-                TimeUtils.setTimeout(fun () {
-                    Mouse.setUsingProjectile(false)
-                    Mouse.rodAiming = false
-                    // ease back down to their body instead of snapping
-                    Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
-                }, RandomUtils.randomIntInRange(30, 70))
-                TimeUtils.setTimeout(fun () {
-                    if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
-                        Inventory.setInvItem("sword")
-                        HumanCheck.rodBack()
-                    }
-                    RodState.busySince = 0L
-                    TimeUtils.setTimeout(fun () {
-                        if (StateManager.state == StateManager.States.PLAYING) {
-                            Mouse.startLeftAC()
-                        }
-                    }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
-                }, r + if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400))
-            }, if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
+            TimeUtils.setTimeout(fun () { castRod(quick, 0) },
+                if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
         }, RandomUtils.randomIntInRange(10, 30))
+    }
+
+    /**
+     * Cast once the crosshair is on (or just about on) where they'll be: against strafers the smooth aim trails
+     * behind them, so a cast the moment the rod is out misses. Waits up to rod_wait ticks for the aim to catch up
+     * (tolerance ~ their half-width at that distance, scaled by rod_aim_tol), then casts anyway like a person would.
+     */
+    private fun castRod(quick: Boolean, waited: Int) {
+        // never right-click anything but the rod (that's the sword block / wrong-item click)
+        val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+        if (!held.contains("fishing")) {
+            Mouse.setUsingProjectile(false)
+            Mouse.rodAiming = false
+            Inventory.setInvItem("sword")
+            RodState.busySince = 0L
+            if (StateManager.state == StateManager.States.PLAYING) Mouse.startLeftAC()
+            return
+        }
+        val T = best.spaghetcodes.duckdueller.learn.Tune
+        val opp = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent()
+        if (opp != null && waited < T.i("rod_wait")) {
+            val dist = mc_.thePlayer.getDistanceToEntity(opp).toDouble().coerceAtLeast(1.0)
+            val tol = (Math.toDegrees(Math.atan(0.55 / dist)) * T.p("rod_aim_tol")).coerceIn(1.5, 9.0)
+            if (Mouse.aimError > tol) {
+                TimeUtils.setTimeout(fun () { castRod(quick, waited + 1) }, RandomUtils.randomIntInRange(40, 60))
+                return
+            }
+        }
+        HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
+        val r = if (quick) T.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
+        Mouse.rClick(r)
+        TimeUtils.setTimeout(fun () {
+            Mouse.setUsingProjectile(false)
+            Mouse.rodAiming = false
+            // ease back down to their body instead of snapping
+            Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
+        }, RandomUtils.randomIntInRange(30, 70))
+        TimeUtils.setTimeout(fun () {
+            if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
+                Inventory.setInvItem("sword")
+                HumanCheck.rodBack()
+            }
+            RodState.busySince = 0L
+            TimeUtils.setTimeout(fun () {
+                if (StateManager.state == StateManager.States.PLAYING) {
+                    Mouse.startLeftAC()
+                }
+            }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
+        }, r + if (quick) T.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400))
     }
 
 }

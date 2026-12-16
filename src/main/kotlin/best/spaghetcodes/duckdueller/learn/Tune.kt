@@ -25,7 +25,9 @@ object Tune {
         // 3 both; how long), break their combo with a rod after this many hits in a row (6 = never)
         "rodhit_rush" to 1.0, "rodhit_delay" to 0.0, "rod_dodge" to 1.0, "dodge_ticks" to 5.0, "escape_hits" to 3.0,
         // clicking (Clip Style): centre CPS, a bit above the clips' 9-13
-        "cps" to 13.0
+        "cps" to 13.0,
+        // rod: ticks it may wait for the aim to catch up before casting, and how close is close enough (x half-width)
+        "rod_wait" to 3.0, "rod_aim_tol" to 1.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

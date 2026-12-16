@@ -747,6 +747,8 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "dodge_ticks": (5, 3, 9, 2),            # how long the dodge strafe lasts
     "escape_hits": (3, 2, 6, 1),            # rod to break their combo after this many hits in a row (6 = never)
     "cps": (13, 11.5, 15, 0.5),             # clicking speed centre (Clip Style), a bit above the clips' 9-13
+    "rod_wait": (3, 0, 5, 1),               # ticks the rod may wait for the aim to catch up before casting
+    "rod_aim_tol": (1.0, 0.6, 1.8, 0.2),    # how close the aim must be to cast (x their half-width at that range)
 }
 
 
