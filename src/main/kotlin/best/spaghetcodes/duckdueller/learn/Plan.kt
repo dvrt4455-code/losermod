@@ -218,20 +218,9 @@ object Plan {
     private fun loadStyle(name: String) { styleName = name }
     private fun saveStyle() { }
 
-    private fun updateStyle(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppItem: String) {
-        if (styleName == null) loadStyle(opp.name)
-        // a rush: sprinting straight in, sword out (once per approach)
-        if (dist > 9.0) rushArmed = true
-        if (rushArmed && dist in 4.0..8.0 && opp.isSprinting && oppItem.contains("sword") && closing > 0.22) { rushPts += 1.0; rushArmed = false }
-        val hookOut = opp.fishEntity != null
-        if (hookOut && !theirHookOut) rodPts += 0.5
-        val drawing = oppItem.contains("bow") && opp.isUsingItem
-        if (drawing && !wasDrawing) bowPts += 1.0
-        wasDrawing = drawing
-        val tot = rushPts + rodPts + bowPts
-        val new = if (tot < 3.0) "unknown" else when (maxOf(rushPts, rodPts, bowPts)) { rushPts -> "rusher"; rodPts -> "rodder"; else -> "bower" }
-        if (new != style) { style = new; if (new != "unknown") Extras.note("they play like a $new") }
-    }
+    // (the rusher / rodder / bower read was removed: it didn't help. style stays "unknown")
+    @Suppress("UNUSED_PARAMETER")
+    private fun updateStyle(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppItem: String) { }
 
     private fun solid(x: Double, y: Double, z: Double): Boolean {
         val w = best.spaghetcodes.duckdueller.DuckDueller.mc.theWorld ?: return false
