@@ -755,6 +755,11 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "ar_window": (1.0, 0.4, 1.8, 0.2),      # anti-rush: cast range past the safe minimum (sword back before reach)
     "ar_use": (0.85, 0.5, 1.0, 0.1),        # anti-rush: share of rushes answered (not every time: unreadable)
     "juke_early": (2, 0, 5, 1),             # arrows: change direction this many ticks before they usually let go
+    # close-range rods (inside the safe distance) only in these moments; each kept on only if it wins more
+    "rw_after_hit": (1, 0, 1, 1),           # our hit just knocked them back and they're flying away
+    "rw_not_sword": (1, 0, 1, 1),           # they aren't holding a sword
+    "rw_turned": (1, 0, 1, 1),              # they're turned away from us
+    "rw_rodded_back": (0, 0, 1, 1),         # their rod just hooked us: rod straight back
 }
 
 
@@ -967,6 +972,9 @@ def loss_report(matches, results):
             "very close (under 2.5)": dist < 2.5, "at reach (2.5-3.5)": (dist >= 2.5) & (dist < 3.5),
             "against hard strafers": strafer, "against steady movers": ~strafer,
             "they're sprinting": cols["h_sprint"] > 0.5, "they're not sprinting": cols["h_sprint"] < 0.5,
+            "while holding the rod, close (under 4.5)": (cols["b_item"] == 2) & (dist < 4.5),
+            "while holding the rod, at range (4.5+)": (cols["b_item"] == 2) & (dist >= 4.5),
+            "while holding the sword": cols["b_item"] == 1,
         }
         if "dmove" in cols:
             mv = cols["dmove"].copy()
