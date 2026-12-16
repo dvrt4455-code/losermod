@@ -19,6 +19,12 @@ interface Rod {
     private val mc_: Minecraft
         get() = Minecraft.getMinecraft()
 
+    private fun farCast(): Boolean {
+        val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent() ?: return false
+        val p = mc_.thePlayer ?: return false
+        return Math.hypot(o.posX - p.posX, o.posZ - p.posZ) >= 4.5
+    }
+
     fun useRod() {
         if (ThrowMatch.active || RodState.busy()) return
         RodState.busySince = System.currentTimeMillis()
@@ -36,7 +42,9 @@ interface Rod {
             TimeUtils.setTimeout(fun () { castRod(quick, 0) },
                 if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
         }, maxOf(RandomUtils.randomIntInRange(10, 30).toLong(),
-            Inventory.lastSwitch + RandomUtils.randomIntInRange(80, 120) - System.currentTimeMillis()).toInt())
+            // (a little sooner after the last swap from range, so the rhythm keeps the clips' ~2.3 rods a second even
+            // with the hook held out until it lands; never under ~60ms between swaps)
+            Inventory.lastSwitch + (if (farCast()) RandomUtils.randomIntInRange(60, 90) else RandomUtils.randomIntInRange(80, 120)) - System.currentTimeMillis()).toInt())
     }
 
     /**
@@ -92,7 +100,7 @@ interface Rod {
         // let the hook ride: switching off the rod removes the hook, so at range keep it out until the hook has had time
         // to reach them (flight ~250ms at 6 blocks, ~450ms at 9). Up close the quick swap back stays
         val castD = opp?.let { Math.hypot(it.posX - mc_.thePlayer.posX, it.posZ - mc_.thePlayer.posZ) } ?: 0.0
-        val rideMs = if (castD >= 4.5) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(50, 90)).toInt() else 0
+        val rideMs = if (castD >= 4.5) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(20, 40)).toInt() else 0
         Mouse.rClick(r)
         TimeUtils.setTimeout(fun () {
             Mouse.setUsingProjectile(false)
