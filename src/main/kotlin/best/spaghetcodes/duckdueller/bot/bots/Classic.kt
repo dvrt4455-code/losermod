@@ -60,14 +60,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     private var steppingBack = false
     private var nextBowAt = 0L
     private var nextClipRodAt = 0L
-    // fight plan: rods at range are an opener, not a way to stand off. After a couple without getting closer or
-    // landing a hit, commit - close in to sword range. Bow shots likewise: a couple, then go in.
-    private var rangeRods = 0
-    private var rangeRodsFrom = 0f
-    private var engageUntil = 0L
-    private var bowsInARow = 0
-    private var noBowUntil = 0L
-    private var lastCombo = 0
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -247,28 +239,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 (T.i("rw_rodded_back") == 1 && rodded))
             val jumper = best.spaghetcodes.duckdueller.learn.Extras.airShare > 0.3
             val waitForJump = jumper && op.onGround && distance < 7f && T.i("rod_jump_wait") == 1
-            val now0 = System.currentTimeMillis()
-            // progress = got closer, or someone got hit: the standoff is over
-            if (distance < 4.5f || combo != lastCombo || distance < rangeRodsFrom - 1.5f) { rangeRods = 0 }
-            lastCombo = combo
-            val engaging = now0 < engageUntil && distance >= 3.5f
-            if (engaging && !Movement.learnedControl) {
-                // committed: walk them down, sprinting, sword out
-                Movement.startForward()
-                if (mc.thePlayer.onGround) Movement.startSprinting()
-            }
-            if (now0 >= engageUntil && rangeRods >= T.i("range_rods")) {
-                engageUntil = now0 + T.i("engage_ms")
-                rangeRods = 0
-                best.spaghetcodes.duckdueller.learn.Extras.note("standoff -> commit, go in")
-            }
-            val rangeRodOk = distance < 4.5f || !engaging
-            val clipRod = clip && rangeRodOk && !waitForJump && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+            val clipRod = clip && !waitForJump && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && (rodSafe && !comboGoing || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
-                    if (distance >= 4.5f) { if (rangeRods == 0) rangeRodsFrom = distance; rangeRods++ }
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
                     nextClipRodAt = System.currentTimeMillis() + (if (distance > 4.5) maxOf(240, T.jit("rod_gap_far", 0.25)) else maxOf(300, T.jit("rod_gap_close", 0.25))) *
                         (if (chance < 0.25) 2 else 1)
@@ -289,9 +264,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // ...and not at someone running at us who'll be in sword range before the arrow is drawn
             val o2 = opponent()!!
             val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
-            if (distance < 12f) bowsInARow = 0
             val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
-                System.currentTimeMillis() >= noBowUntil && System.currentTimeMillis() >= engageUntil &&
                 !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
@@ -300,13 +273,6 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     clear = true
                     useBow(distance, fun () {
                         shotsFired++
-                        bowsInARow++
-                        if (bowsInARow >= best.spaghetcodes.duckdueller.learn.Tune.i("bows_in_a_row")) {
-                            // enough trading arrows: go in for a while
-                            bowsInARow = 0
-                            noBowUntil = System.currentTimeMillis() + 5000
-                            engageUntil = System.currentTimeMillis() + best.spaghetcodes.duckdueller.learn.Tune.i("engage_ms")
-                        }
                         nextBowAt = System.currentTimeMillis() + RandomUtils.randomIntInRange(150, 650)
                     })
                 } else {

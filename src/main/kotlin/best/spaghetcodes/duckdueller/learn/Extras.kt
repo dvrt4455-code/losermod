@@ -26,9 +26,6 @@ object Extras {
     private val ITEMS = arrayOf("sword", "rod", "bow")
 
     private val recent = java.util.ArrayDeque<Pair<Long, String>>()
-
-    /** something the fight plan decided (HUD + debug log) */
-    fun note(s: String) = event(s)
     var lagbacks = 0; private set
 
     private fun event(s: String) {
