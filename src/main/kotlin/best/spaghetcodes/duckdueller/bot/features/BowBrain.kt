@@ -237,7 +237,7 @@ object BowBrain {
             oppHp <= 12f && distance >= 9f && myClosing < 0.2 -> "low hp ${"%.0f".format(oppHp)}"
             oppHp <= 12f && running -> "low hp running"
             // bow duel: they're shooting at us from range, shoot back
-            holdsBow(opp) && distance >= 14f -> "bow duel"
+            holdsBow(opp) && opp.isUsingItem && distance >= 14f -> "bow duel"
             else -> null
         } ?: return false
         DebugLog.event("bow: $reason (d=${"%.1f".format(distance)}, their hp=${"%.0f".format(oppHp)})")

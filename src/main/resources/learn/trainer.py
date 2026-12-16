@@ -746,6 +746,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_jump_wait": (1, 0, 1, 1),          # vs strafe-jumpers: rod during their jump, not on the ground
     "air_lead": (1.0, 0.0, 1.6, 0.2),       # sword aim lead on airborne players (share of their locked path)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
+    "range_rods": (2, 1, 4, 1),             # rods at range with no progress before committing to go in
+    "engage_ms": (2500, 1500, 4000, 500),   # how long it commits to closing in
+    "bows_in_a_row": (2, 1, 4, 1),          # bow shots in a row before closing in instead
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
     "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
     "rodhit_rush": (1, 0, 1, 1),            # sprint straight in when our rod hooks them

@@ -21,7 +21,9 @@ object Tune {
         "rod_close_min" to 2.5, "rod_close_closing" to 0.1, "rod_close_minp" to 0.4,
         // strafe-jumpers: wait for their jump to rod (path locked in the air), lead the sword aim in the air (share),
         // push in while they're airborne
-        "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
+        "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0,
+        // fight plan: range rods without getting anywhere before committing, how long to commit, bow shots in a row
+        "range_rods" to 2.0, "engage_ms" to 2500.0, "bows_in_a_row" to 2.0, "rod_hurt_max" to 6.0,
         // share of the hook-flight + ping lead the rod aim uses
         "rod_lead" to 0.8,
         // Extras: rush in after our rod hooks them (on/off, ticks to wait), dodge their rods (0 off, 1 strafe, 2 jump,
