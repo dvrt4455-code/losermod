@@ -121,7 +121,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; noRodUntil = 0L; missStreak = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -328,11 +328,12 @@ object Plan {
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
         // (only up close, and only while close rods aren't landing - once they land often, full rhythm again)
         !(System.currentTimeMillis() < noRodUntil && dist < 6f && !closeRodsLanding()) &&
-        // missed twice in a row up close: the next close one waits for a moment it can land (they're reading it)
-        !(missStreak >= 2 && dist < 6f && !goodRodMoment() && !closeRodsLanding()) &&
         // our close rod just landed: the sword follow-up, not another rod
         !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
+    private var notClosingTicks = 0
+    private var swordIdle = 0
+    private var commitBack = 0
     @Volatile private var swordFollowUntil = 0L
     // ---- room around us (blocks before a wall or a drop): straight back, back-left, back-right (as we face them)
     @Volatile var backRoom = 3.0; private set
@@ -645,6 +646,31 @@ object Plan {
             !selfHit && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !wallBehind && !eating()) {
             spacingNow = true; spaceTicks++
             if (!wasSpacing) Extras.note("spacing: ${if (inReach) "inside their reach" else "they walk in"} at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
+        }
+
+        // ---- commit: never a sword held up at 4-6.5 blocks with nothing happening (it looked lost: no rod, no hit).
+        // Within ~0.25 s: they really come -> sword fight (nothing to do here); they're open -> jump in; otherwise rod
+        // (from inside their reach + 0.5: a step or two back first)
+        val heldSwordNow = p.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+        notClosingTicks = if (closing <= 0.03) notClosingTicks + 1 else 0
+        if (notClosingTicks >= 3 && System.currentTimeMillis() < noRodUntil) { noRodUntil = 0L; Extras.note("sword up, they didn't come - rods back on") }
+        if (swordFollowUntil > 0L && dist > Tune.p("swing_dist") + 0.5 && closing <= 0.0) swordFollowUntil = 0L
+        val idleNow = heldSwordNow && dist in 4.0..6.5 && !RodState.busy() && !Mouse.isUsingProjectile() && !eating() &&
+            sinceOurHit > 3 && sinceTheirHit > 3 && closing < 0.12 && phase != Phase.ENTRY
+        swordIdle = if (idleNow) swordIdle + 1 else 0
+        if (commitBack > 0) {
+            commitBack--
+            if (!wallBehind && !dropRightBehind) spacingNow = true
+            if (commitBack == 0 || dist >= danger() + 0.5) { commitBack = 0; requestRod("backed out to %.1f - rod".format(java.util.Locale.ROOT, dist)) }
+        } else if (swordIdle >= 5) {
+            swordIdle = 0
+            val open = whiffAgo <= 3 || theirCastAgo <= 4 || turnedTicks >= 2
+            when {
+                open && dist <= 4.8 && (phase == Phase.OPENER || phase == Phase.RESET) -> enter("sword up and they're open - jump in", p, opp)
+                dist < danger() + 0.5 && !wallBehind && !dropRightBehind -> {
+                    commitBack = 6; Extras.note("sword up at %.1f inside their reach - step back, then rod".format(java.util.Locale.ROOT, dist)) }
+                else -> requestRod("sword up 0.25s, they didn't come - rod")
+            }
         }
 
         // ---- defensive gapple: low, backed out to a safe distance, they're not closing fast

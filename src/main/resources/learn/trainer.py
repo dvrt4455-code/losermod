@@ -754,7 +754,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_close_min": (2.5, 2.2, 5.0, 0.3),  # closest distance it still rods at
     "rod_close_closing": (0.1, 0.0, 0.3, 0.05),  # up close, no rod if they come in faster than this (blocks/tick)
     "rod_close_minp": (0.4, 0.2, 0.7, 0.05),     # up close, only rod if it's at least this likely to land
-    "rod_jump_wait": (1, 0, 1, 1),          # vs strafe-jumpers: rod during their jump, not on the ground
+    "rod_jump_wait": (0, 0, 1, 1),          # vs strafe-jumpers: rod during their jump, not on the ground
     "air_lead": (1.0, 0.0, 1.6, 0.2),       # sword aim lead on airborne players (share of their locked path)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
     "opener_hold": (6.5, 5.0, 8.0, 0.5),    # opener: hold this distance instead of walking in

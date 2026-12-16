@@ -21,7 +21,7 @@ object Tune {
         "rod_close_min" to 2.5, "rod_close_closing" to 0.1, "rod_close_minp" to 0.4,
         // strafe-jumpers: wait for their jump to rod (path locked in the air), lead the sword aim in the air (share),
         // push in while they're airborne
-        "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
+        "rod_jump_wait" to 0.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
         // fight cycle (Plan): opener holding distance, rods before going in, opener time limit, entry jump crit,
         // how many ticks ahead the crit jump starts, hits taken in a row before resetting
         "opener_hold" to 6.5, "opener_rods" to 3.0, "opener_ms" to 1500.0, "opener_dist" to 4.5, "opener_dist_hit" to 3.5, "edge_push" to 1.0, "space_ticks" to 24.0, "swing_dist" to 4.0, "reach_cap" to 5.5, "meet_dist" to 4.0, "trade_window" to 12.0, "ping_space" to 4.0, "reach_margin" to 0.5, "rod_max" to 10.0, "rod_trip" to 5.0, "crit_entry" to 1.0, "crit_lead" to 7.0,
