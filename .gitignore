@@ -19,3 +19,4 @@ eclipse
 run
 build
 .gradle
+__pycache__/

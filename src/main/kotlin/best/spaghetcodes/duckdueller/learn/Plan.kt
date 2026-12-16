@@ -164,7 +164,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; noRodUntil = 0L; pendingEntry = null; pendingGo = false; ourRodLandedTick = -999; stance = "hold"; initiative = 0.0; momentTicks = 0; oppRodTicks = 0; lastOffSwordTicks = 0; lastTurnedTicks = 0; openNoted.clear(); coverNow = false; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; initiative = 0.0; momentTicks = 0; oppRodTicks = 0; lastOffSwordTicks = 0; lastTurnedTicks = 0; openNoted.clear(); coverNow = false; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -234,26 +234,10 @@ object Plan {
     /** go in on an opening, if this kind still pays */
     private fun enter(why: String, p: EntityPlayer, opp: EntityPlayer) {
         if (!openingOk(why)) return
-        // rod first, sword second (the clips): an opening is used to land a rod, and the sword goes in on the rod.
-        // Straight in only on our rod / hit just landing, or when the rod can't go (too close, too far, already tried)
-        val d = Math.hypot(opp.posX - p.posX, opp.posZ - p.posZ)
-        val rodBased = why == "rod landed" || why.contains("knocked back") || why.startsWith("cornered") ||
-            tickNo - ourRodLandedTick <= 20
-        if (Tune.i("rod_first") == 1 && !rodBased && d >= 3.6 && d <= Tune.p("rod_max") && !eating()) {
-            if (pendingEntry == null || tickNo - pendingAt > 30) {
-                if (requestRod("rod first: $why")) { pendingEntry = why; pendingAt = tickNo }
-            }
-            return
-        }
-        pendingEntry = null
         go(Phase.ENTRY, why)
         entryReason = why; entryCrit = false; entryMyHp = p.health; entryOppHp = opp.health
     }
 
-    private var ourRodLandedTick = -999
-    private var pendingEntry: String? = null
-    private var pendingAt = -999
-    @Volatile private var pendingGo = false
     private fun go(p: Phase, why: String) {
         if (phase == p) return
         phase = p; since = 0; farTicks = 0
@@ -462,14 +446,11 @@ object Plan {
         if (hit) {
             missStreak = 0
             bumpInit(1.0)
-            ourRodLandedTick = tickNo
-            if (pendingEntry != null && tickNo - pendingAt <= 30 && dist <= 6.0) pendingGo = true
             rodScore = rodScore * 0.85 + 1.0
             // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
             if (dist <= Tune.p("rush_max_dist") + 0.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
             return
         }
-        if (pendingEntry != null) { Extras.note("rod first missed - no entry ($pendingEntry)"); pendingEntry = null }
         if (dist < 7.0) missStreak++
         lastMissDist = lastDist
         bumpInit(-(if (lastDist < danger() + 1.0) Tune.p("init_miss_close") else Tune.p("init_miss_far")))
@@ -627,12 +608,6 @@ object Plan {
 
         when (phase) {
             Phase.OPENER -> {
-                if (pendingGo) {
-                    pendingGo = false
-                    val why = pendingEntry; pendingEntry = null
-                    if (why != null && dist < 6.5) { Extras.note("rod landed - now the sword ($why)"); go(Phase.ENTRY, why); entryReason = why; entryCrit = false; entryMyHp = p.health; entryOppHp = opp.health }
-                }
-                if (pendingEntry != null && tickNo - pendingAt > 30) pendingEntry = null
                 if (dist > 9.0) since = 0                      // still far: the opener starts when it gets near
                 // an opening is only ours if they didn't just get us too (hit / rod on us / we're still flinching):
                 // in the logs every losing entry was a trade the bot read as an advantage
@@ -644,7 +619,7 @@ object Plan {
                     // they're on the bow/rod - sword "pokes" from out there are our delay, walking in on those loses)
                     pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
                     // a real opening we can get to in time: go the same tick (no extra confirmation wait)
-                    Tune.i("open_on") == 1 && pendingEntry == null && p.hurtTime == 0 && !RodState.busy() && opp.fishEntity?.caughtEntity !== p &&
+                    Tune.i("open_on") == 1 && p.hurtTime == 0 && !RodState.busy() && opp.fishEntity?.caughtEntity !== p &&
                         openingNow(opp, dist, oppItem)?.let { o ->
                             if (openingOk("opening: ${o.first}")) {
                                 Extras.note("opening: %s, %.0f ticks vs %.0f to get there - go".format(java.util.Locale.ROOT, o.first, o.second, o.third))
@@ -742,6 +717,8 @@ object Plan {
         if (theirRodMissed) bumpInit(0.5)
         if (whiffAgo == 0) bumpInit(0.4)
         initiative *= (1.0 - 50.0 / Tune.p("init_fade_ms")).coerceIn(0.5, 1.0)
+        // the rod exchange is about the last couple of seconds, not the whole game: a rod from 2 s ago barely counts
+        rodScore *= (1.0 - 50.0 / Tune.p("rod_score_fade_ms")).coerceIn(0.5, 1.0)
         // a close miss (or anything that swung it hard their way) with them on the sword, facing us, in reach + 1:
         // a step or two of ground for that moment
         val theirMoment = initiative <= -Tune.p("init_give") && dist < danger() + 1.0 && oppItem.contains("sword") && theirLook > 0.5
