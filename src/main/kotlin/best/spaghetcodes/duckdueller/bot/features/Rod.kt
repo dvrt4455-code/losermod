@@ -100,7 +100,10 @@ interface Rod {
         // let the hook ride: switching off the rod removes the hook, so at range keep it out until the hook has had time
         // to reach them (flight ~250ms at 6 blocks, ~450ms at 9). Up close the quick swap back stays
         val castD = opp?.let { Math.hypot(it.posX - mc_.thePlayer.posX, it.posZ - mc_.thePlayer.posZ) } ?: 0.0
-        val rideMs = if (castD >= 4.5) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(20, 40)).toInt() else 0
+        // ...but never inside their reach (+1 block): standing there with the rod out is where most HP went
+        val rideSafe = castD > best.spaghetcodes.duckdueller.learn.Plan.theirReach() + 1.0 + best.spaghetcodes.duckdueller.learn.Ping.extra()
+        if (castD >= 4.5 && !rideSafe) best.spaghetcodes.duckdueller.learn.Extras.note("rod from %.1f - inside their reach, no ride, sword back".format(castD))
+        val rideMs = if (castD >= 4.5 && rideSafe) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(20, 40)).toInt() else 0
         Mouse.rClick(r)
         TimeUtils.setTimeout(fun () {
             Mouse.setUsingProjectile(false)

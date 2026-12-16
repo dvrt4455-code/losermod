@@ -155,6 +155,8 @@ object Mouse {
 
     /** chosen per cast by Extras: use the learned rod aim this time? / was it used for the cast in the air */
     @Volatile var useLearnedRodAim = false
+    private var learnedAimBadTicks = 0
+    private var learnedAimOffUntil = 0L
     /** a small per-cast variation so it never throws the exact same angle (picked when the rod comes out) */
     @Volatile var rodJitter = floatArrayOf(0f, 0f)
     @Volatile var rodAimLearnedNow = false
@@ -546,8 +548,19 @@ object Mouse {
                 }
                 // a model learned from real players aims in melee range (none yet / too far: the normal aim below)
                 if (!_runningAway && !_usingPotion && !_usingProjectile) {
-                    val step = best.spaghetcodes.duckdueller.learn.Learn.aimStep()
+                    // the learned aim drifting well off them (14 deg medians in lost fights): drop to the plain smooth
+                    // tracking for a second, then give it another go
+                    val nowMs = System.currentTimeMillis()
+                    val step = if (nowMs < learnedAimOffUntil) null else best.spaghetcodes.duckdueller.learn.Learn.aimStep()
                     if (step != null) {
+                        learnedAimBadTicks = if (aimError > 6f) learnedAimBadTicks + 1 else 0
+                        if (learnedAimBadTicks >= 4) {
+                            learnedAimBadTicks = 0
+                            learnedAimOffUntil = nowMs + 1000
+                            best.spaghetcodes.duckdueller.learn.Extras.note("learned close aim %.1f deg off - plain tracking for 1s".format(aimError))
+                        }
+                    }
+                    if (step != null && nowMs >= learnedAimOffUntil) {
                         DuckDueller.mc.thePlayer.rotationYaw += step[0]
                         DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + step[1]).coerceIn(-90f, 90f)
                         return

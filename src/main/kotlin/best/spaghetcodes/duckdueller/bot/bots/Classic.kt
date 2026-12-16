@@ -17,6 +17,8 @@ import net.minecraft.util.Vec3
 
 class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
+    private var rodStillSide = if (RandomUtils.randomBool()) 1 else -1
+
     override fun getName(): String {
         return "Classic"
     }
@@ -399,6 +401,14 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 when {
                     lat > 0.05 -> { clear = false; randomStrafe = false; movePriority[1] += 9 }
                     lat < -0.05 -> { clear = false; randomStrafe = false; movePriority[0] += 9 }
+                    distance < 7 -> {
+                        // they're not strafing, but we're within 7: never a still target with the rod out - keep
+                        // moving (the open side if there is one, else the way we were already going)
+                        clear = false; randomStrafe = false
+                        val side = plan.circleSide().let { if (it != 0) it else if (Movement.left()) -1 else if (Movement.right()) 1 else rodStillSide }
+                        rodStillSide = side
+                        if (side < 0) movePriority[0] += 9 else movePriority[1] += 9
+                    }
                     else -> { clear = true; randomStrafe = false }
                 }
             }
