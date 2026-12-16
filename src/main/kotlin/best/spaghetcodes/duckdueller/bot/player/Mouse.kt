@@ -485,7 +485,7 @@ object Mouse {
                 val nowMsR = System.currentTimeMillis()
                 // the rod just went away: don't jump the target back onto them - the rod's aim offset fades out over
                 // ~0.4 s, so the camera drifts back instead of snapping
-                if (wasRodAiming && !rodAiming) rodBlendUntil = nowMsR + RodBlendMs
+                if (wasRodAiming && !rodAiming) rodBlendUntil = nowMsR + RodBlendMs.toLong()
                 wasRodAiming = rodAiming
                 if (rodAiming && !steadyRod) { rodOffYaw = 0f; rodOffPitch = 0f }
                 if (!rodAiming && nowMsR < rodBlendUntil && !_runningAway && !_usingPotion && !_usingProjectile) {
