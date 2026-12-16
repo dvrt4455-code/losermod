@@ -396,7 +396,7 @@ object Plan {
             missStreak = 0
             rodScore = rodScore * 0.85 + 1.0
             // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
-            if (dist < 5.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
+            if (dist <= Tune.p("rush_max_dist") + 0.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
             return
         }
         if (dist < 7.0) missStreak++

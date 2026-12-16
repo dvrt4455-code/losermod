@@ -155,6 +155,8 @@ object Mouse {
 
     /** chosen per cast by Extras: use the learned rod aim this time? / was it used for the cast in the air */
     @Volatile var useLearnedRodAim = false
+    /** a small per-cast variation so it never throws the exact same angle (picked when the rod comes out) */
+    @Volatile var rodJitter = floatArrayOf(0f, 0f)
     @Volatile var rodAimLearnedNow = false
 
     /** Keep the rod's pitch on their body: the logs had casts 18-30 deg down at 5-6 blocks (into the ground in front
@@ -495,6 +497,13 @@ object Mouse {
                         rodAimLearnedNow = false
                         rotations[0] += rodLeadYaw().coerceIn(-3f, 3f)
                         rotations[1] = rodPitchOnBody(rotations[1])
+                        // shifted by where its hooks have been going (left/right, short/over), plus a little variation
+                        val o = DuckDueller.bot?.opponent()
+                        if (o != null) {
+                            val fix = best.spaghetcodes.duckdueller.learn.Extras.rodAimFix(
+                                Math.hypot(o.posX - DuckDueller.mc.thePlayer.posX, o.posZ - DuckDueller.mc.thePlayer.posZ))
+                            rotations[0] += fix[0] + rodJitter[0]; rotations[1] += fix[1] + rodJitter[1]
+                        }
                     } else if (rodAiming) {
                         // the learned aim only while it lands at least as often as the calculated one (Extras keeps score)
                         val learned = if (useLearnedRodAim) best.spaghetcodes.duckdueller.learn.Learn.rodAim() else null

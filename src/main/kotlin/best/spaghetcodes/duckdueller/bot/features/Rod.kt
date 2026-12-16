@@ -23,6 +23,7 @@ interface Rod {
         if (ThrowMatch.active || RodState.busy()) return
         RodState.busySince = System.currentTimeMillis()
         best.spaghetcodes.duckdueller.learn.Extras.pickRodAim()
+        Mouse.rodJitter = floatArrayOf(RandomUtils.randomDoubleInRange(-0.8, 0.8).toFloat(), RandomUtils.randomDoubleInRange(-0.5, 0.5).toFloat())
         // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
         val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
         Mouse.stopLeftAC()

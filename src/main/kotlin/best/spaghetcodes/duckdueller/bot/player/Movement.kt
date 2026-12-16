@@ -44,7 +44,7 @@ object Movement {
         if (!learnedControl) return
         val g = DuckDueller.mc.gameSettings
         KeyBinding.setKeyBindState(g.keyBindForward.keyCode, fwd)
-        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, back && !backBlocked())
+        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, back && !backBlocked() && wallAt(l, r) != 2)
         KeyBinding.setKeyBindState(g.keyBindLeft.keyCode, l)
         KeyBinding.setKeyBindState(g.keyBindRight.keyCode, r)
         KeyBinding.setKeyBindState(g.keyBindJump.keyCode, jump)
@@ -70,9 +70,55 @@ object Movement {
     private var backSince = 0L
     @Volatile private var backBlockUntil = 0L
     private fun swordOut() = DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
-    fun backBlocked() = System.currentTimeMillis() < backBlockUntil && swordOut()
+    fun backBlocked() = (System.currentTimeMillis() < backBlockUntil && swordOut()) || System.currentTimeMillis() < wallBlockUntil
+
+    // ---- never walk backwards into blocks: check where the keys actually take us (back, back-left, back-right)
+    @Volatile private var wallBlockUntil = 0L
+    private fun solidAt(x: Double, y: Double, z: Double): Boolean {
+        val w = DuckDueller.mc.theWorld ?: return false
+        val st = w.getBlockState(net.minecraft.util.BlockPos(x, y, z))
+        return st.block.material.blocksMovement()
+    }
+    /** a block in the direction back(+left/right) takes us, within ~1.3 blocks: 0 = clear, 1 = a step we can hop, 2 = wall */
+    private fun wallAt(l: Boolean, r: Boolean): Int {
+        val p = DuckDueller.mc.thePlayer ?: return 0
+        val yaw = Math.toRadians(p.rotationYaw.toDouble())
+        val fx = -Math.sin(yaw); val fz = Math.cos(yaw)          // forward
+        val rx = -Math.cos(yaw); val rz = -Math.sin(yaw)         // right (D)
+        var dx = -fx; var dz = -fz
+        if (l) { dx -= rx; dz -= rz }
+        if (r) { dx += rx; dz += rz }
+        val n = Math.hypot(dx, dz).coerceAtLeast(0.01); dx /= n; dz /= n
+        var worst = 0
+        for (k in doubleArrayOf(0.7, 1.3)) {
+            val x = p.posX + dx * k; val z = p.posZ + dz * k
+            val feet = solidAt(x, p.posY + 0.5, z); val head = solidAt(x, p.posY + 1.5, z)
+            val above = solidAt(x, p.posY + 2.5, z)
+            val v = if (head || (feet && above)) 2 else if (feet) 1 else 0
+            worst = maxOf(worst, v)
+        }
+        return worst
+    }
+    /** every tick: walking backwards into a block -> hop a single step, slide to an open side, or stop backing */
+    private fun wallGuard() {
+        val g = DuckDueller.mc.gameSettings
+        val p = DuckDueller.mc.thePlayer ?: return
+        if (!g.keyBindBack.isKeyDown) return
+        val l = g.keyBindLeft.isKeyDown; val r = g.keyBindRight.isKeyDown
+        when (wallAt(l, r)) {
+            0 -> return
+            1 -> if (p.onGround) { singleJump(120); return }
+            else -> {}
+        }
+        // a wall where the keys take us: stop backing for a moment (the strafe keys stay, sliding along it is fine)
+        backward = false
+        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, false)
+        wallBlockUntil = System.currentTimeMillis() + 500
+        best.spaghetcodes.duckdueller.learn.Extras.note("wall behind - stop backing")
+    }
     /** every tick (Plan): watch how long S has been down with the sword out */
     fun backWatch() {
+        wallGuard()
         val g = DuckDueller.mc.gameSettings
         val now = System.currentTimeMillis()
         if (g.keyBindBack.isKeyDown && swordOut()) {
@@ -88,6 +134,7 @@ object Movement {
 
     fun startBackward() {
         if (backBlocked()) return
+        if (wallAt(left, right) == 2) { wallBlockUntil = System.currentTimeMillis() + 400; return }
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
             key(DuckDueller.mc.gameSettings.keyBindBack, true)

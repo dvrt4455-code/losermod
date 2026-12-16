@@ -285,6 +285,63 @@ object Extras {
         val miss = Math.hypot(flat, up)
         if (miss < hookBest) { hookBest = miss; hookSide = side; hookAlong = along; hookUp = up }
     }
+    // ---- rod aim correction from where the hooks actually go: an offset (blocks sideways, blocks up) per opponent and
+    // distance band, pushed against each measured miss. Steps shrink as rods start landing.
+    private class Fix(var side: Double = 0.0, var up: Double = 0.0, var n: Int = 0, var hits: Int = 0)
+    private val fixes = HashMap<String, Fix>()
+    private var fixesLoaded = false
+    private val fixFile get() = java.io.File(Learn.dir, "rod-aim-fix.txt")
+    @Volatile private var oppName = ""
+    private fun fixBand(d: Double) = if (d < 4.5) 0 else if (d < 6.5) 1 else 2
+    private fun loadFixes() {
+        if (fixesLoaded) return
+        fixesLoaded = true
+        try { fixFile.readLines().forEach { l -> val p = l.split("\t")
+            if (p.size == 5) fixes[p[0]] = Fix(p[1].toDouble(), p[2].toDouble(), p[3].toInt(), p[4].toInt()) } } catch (e: Exception) { }
+    }
+    private fun saveFixes() {
+        try {
+            val keep = fixes.entries.filter { it.key.startsWith("_all") }.map { it.toPair() } +
+                fixes.entries.filter { !it.key.startsWith("_all") }.map { it.toPair() }.takeLast(600)
+            fixFile.writeText(keep.joinToString("\n") { (k, f) -> "$k\t${f.side}\t${f.up}\t${f.n}\t${f.hits}" })
+        } catch (e: Exception) { }
+    }
+    /** (yaw degrees, pitch degrees) to add to the rod aim at this distance: this player's fix once there are a few of
+     *  their hooks, else everyone's */
+    fun rodAimFix(dist: Double): FloatArray {
+        loadFixes()
+        val b = fixBand(dist)
+        val own = fixes["$oppName|$b"]; val all = fixes["_all|$b"]
+        val f = if (own != null && own.n >= 3) own else all ?: return floatArrayOf(0f, 0f)
+        val d = dist.coerceAtLeast(1.0)
+        // + side = aim further right (yaw up); + up = aim higher (pitch down is +, so minus)
+        return floatArrayOf(Math.toDegrees(Math.atan(f.side / d)).toFloat(), (-Math.toDegrees(Math.atan(f.up / d))).toFloat())
+    }
+    private fun learnAimFix() {
+        loadFixes()
+        val rate = Tune.p("rod_fix_rate")
+        if (rate <= 0.0) return
+        val hit = hookBest < 0.05
+        // the miss: sideways past their edge, and height (over / under; landing short = it dropped too early: aim higher)
+        val sErr = if (hit || Math.abs(hookSide) <= 0.3) 0.0 else (Math.abs(hookSide) - 0.3) * Math.signum(hookSide)
+        var uErr = if (hit) 0.0 else hookUp
+        if (!hit && hookUp == 0.0 && hookAlong < -0.3) uErr = -minOf(0.5, (-hookAlong - 0.3) * 0.3)
+        val b = fixBand(hookDist)
+        for (k in listOf("$oppName|$b", "_all|$b")) {
+            val f = fixes.getOrPut(k) { Fix() }
+            f.n++; if (hit) f.hits++
+            // smaller steps once it lands often (settles on what works instead of jumping around)
+            val step = rate / (1.0 + f.hits * 0.15)
+            f.side = (f.side - step * sErr).coerceIn(-1.0, 1.0)
+            f.up = (f.up - step * uErr).coerceIn(-0.8, 0.8)
+        }
+        val f = fixes["$oppName|$b"]!!
+        if (!hit && (Math.abs(sErr) > 0 || uErr != 0.0))
+            event("rod aim fix (%s, %s blocks): aim %.2f %s, %.2f %s".format(java.util.Locale.ROOT, if (oppName.isEmpty()) "?" else oppName,
+                arrayOf("<4.5", "4.5-6.5", "6.5+")[b], Math.abs(f.side), if (f.side >= 0) "right" else "left", Math.abs(f.up), if (f.up >= 0) "higher" else "lower"))
+        saveFixes()
+    }
+
     private fun reportHook() {
         val id = hookId; hookId = -1
         if (id < 0 || hookBest > 50) return
@@ -295,6 +352,7 @@ object Extras {
             if (hookUp > 0) "${f(hookUp)} over their head" else if (hookUp < 0) "${f(-hookUp)} under their feet" else null
         ).joinToString(", ")
         event("hook from %.1f went: %s".format(java.util.Locale.ROOT, hookDist, where))
+        learnAimFix()
         try {
             val file = java.io.File(Learn.dir, "rod-hooks.csv")
             if (!file.exists()) file.writeText("time,dist,miss,side,along,up,ping\n")
@@ -305,6 +363,7 @@ object Extras {
 
     /** Every tick of a classic match. */
     fun tick(p: EntityPlayer, opp: EntityPlayer) {
+        oppName = opp.name ?: ""
         trackHook(p, opp)
         val dx = opp.posX - p.posX; val dz = opp.posZ - p.posZ
         val dist = Math.sqrt(dx * dx + dz * dz)
@@ -356,6 +415,9 @@ object Extras {
             // of those exchanges in the logs
             val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs
             if (traded) event("rod trade - even, no rush")
+            // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
+            // those pushes): the landed rod is free knockback, keep rodding
+            else if (dist > Tune.p("rush_max_dist")) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist))
             else { rushDelay = Tune.i("rodhit_delay"); rushFromRod = true; event("rod hit -> rush") }
         }
         // they hit back while we're on the way in (and we haven't reached them): stop the charge
