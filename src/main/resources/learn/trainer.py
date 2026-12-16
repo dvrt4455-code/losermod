@@ -796,6 +796,12 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "aggr_corner": (1, 0, 1, 1),            # cornered (wall/edge behind, no room to slide): rod them, else step in
     "aggr_outreach": (1, 0, 1, 1),          # out-reached twice: back out to rod range, or step in after their swing
     "aggr_whiff": (1, 0, 1, 1),             # they swing and miss up close: step in for a hit  # push in after a landed rod only from this close (further: keep rodding)
+    "press": (1, 0, 1, 1),                  # ahead (rods / hp) or they back away: walk them down to just outside their reach
+    "press_rod_ahead": (1.0, 0.0, 3.0, 0.5),   # rod score that counts as ahead
+    "press_hp_ahead": (3, 1, 8, 1),         # hp lead that counts as ahead
+    "ground_rod_behind": (1.0, 0.0, 3.0, 0.5), # rod score below minus this: give ground when they walk in
+    "ground_hp_behind": (4, 2, 10, 1),      # hp behind by this: give ground when they walk in
+    "press_pin": (1, 0, 1, 1),              # pressed them against a wall / edge: go in
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
@@ -823,7 +829,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",

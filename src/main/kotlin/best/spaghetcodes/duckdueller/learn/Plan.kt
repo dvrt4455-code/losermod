@@ -121,7 +121,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; noRodUntil = 0L; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -273,7 +273,11 @@ object Plan {
     /** OPENER: don't walk in past the holding distance (they can come to us). Also any phase for a moment after their
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
     fun holdOff(dist: Float) = (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)
+        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))
+    /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
+    private fun pressDist() = maxOf(danger() + 0.4, 4.6)
+    /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
+    @Volatile var stance = "hold"; private set
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
     /** how far away they can hit us from, on our screen */
     fun theirReach() = reachNow
@@ -634,6 +638,28 @@ object Plan {
             }
         }
 
+        // ---- stance: hold ground by default (strafe + rod them as they walk in, like the clips), give ground only with
+        // a reason, press when ahead
+        val hpDiff = p.health - opp.health
+        val behind = rodScore < -Tune.p("ground_rod_behind") || -hpDiff >= Tune.p("ground_hp_behind") || outreached() ||
+            (taken >= 2 && sinceTheirHit < 40)
+        val ahead = Tune.i("press") == 1 && !behind && (rodScore >= Tune.p("press_rod_ahead") || hpDiff >= Tune.p("press_hp_ahead") || closing < -0.08)
+        val newStance = if (behind) "give" else if (ahead) "press" else "hold"
+        if (newStance != stance) {
+            stance = newStance
+            Extras.note(when (newStance) {
+                "give" -> "giving ground - " + when { rodScore < -Tune.p("ground_rod_behind") -> "behind on rods"; -hpDiff >= Tune.p("ground_hp_behind") -> "behind on hp"; outreached() -> "out-reached"; else -> "ate a combo" }
+                "press" -> "pressing - " + when { rodScore >= Tune.p("press_rod_ahead") -> "ahead on rods"; hpDiff >= Tune.p("press_hp_ahead") -> "ahead on hp"; else -> "they back off" }
+                else -> "holding ground"
+            })
+        }
+        // pressed them against a wall / edge: that's an opening
+        if (stance == "press" && Tune.i("press_pin") == 1 && phase == Phase.OPENER && dist <= 5.5) {
+            val wallThem = solid(opp.posX + ux * 1.0, opp.posY + 0.5, opp.posZ + uz * 1.0) || solid(opp.posX + ux * 1.0, opp.posY + 1.5, opp.posZ + uz * 1.0) ||
+                (opp.onGround && drop(opp.posX + ux * 1.2, opp.posY, opp.posZ + uz * 1.2))
+            if (wallThem) enter("pressed them into a wall", p, opp)
+        }
+
         // ---- opener spacing: they're walking in without giving anything -> give ground, keep them at rod range
         // Only a real drop right behind stops it (any small step down used to block it all game).
         val wasSpacing = spacingNow
@@ -642,7 +668,7 @@ object Plan {
         // charge inside it is the step-in above). Only a real drop right behind stops it.
         val dropRightBehind = p.onGround && drop(p.posX - ux * 1.2, p.posY, p.posZ - uz * 1.2)
         val inReach = lastOppSword && dist < danger()
-        if (phase == Phase.OPENER && dist in 3.6..(holdDist() - 0.3) && (closing > 0.05 || inReach) && !(inReach && closing > 0.1) &&
+        if (phase == Phase.OPENER && dist in 3.6..(holdDist() - 0.3) && ((closing > 0.05 && stance == "give") || inReach) && !(inReach && closing > 0.1) &&
             !selfHit && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !wallBehind && !eating()) {
             spacingNow = true; spaceTicks++
             if (!wasSpacing) Extras.note("spacing: ${if (inReach) "inside their reach" else "they walk in"} at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
