@@ -287,16 +287,19 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 best.spaghetcodes.duckdueller.learn.Extras.note("combo over - rod them out")
                 nextClipRodAt = System.currentTimeMillis() + maxOf(220, T.jit("rod_rhythm_close", 0.3))
             }
-            val clipRod = clip && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
+            // from 8+ blocks the hook takes too long at our delay (0 of 10 landed in the logs): only at someone running
+            // straight at us, otherwise wait until they're closer
+            val farOk = distance <= 8f || (closing > 0.15 && lateral < 0.1)
+            val clipRod = clip && farOk && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + ((if (distance > 4.5) maxOf(160, T.jit("rod_rhythm_far", 0.3)) else maxOf(220, T.jit("rod_rhythm_close", 0.3))) *
+                    nextClipRodAt = System.currentTimeMillis() + ((if (distance > 4.5 || plan.closeRodsLanding()) maxOf(160, T.jit("rod_rhythm_far", 0.3)) else maxOf(220, T.jit("rod_rhythm_close", 0.3))) *
                         // low odds only slow the close ones (a miss at range costs almost nothing); after a few misses
                         // the rhythm gets mixed up so it isn't a steady back-and-forth
-                        (if (chance < 0.25 && distance <= 4.5) 2.0 else 1.0) * plan.gapMul()).toLong()
+                        (if (chance < 0.25 && distance <= 4.5) 2.0 else 1.0) * plan.gapMul(distance)).toLong()
                 }
             }
 

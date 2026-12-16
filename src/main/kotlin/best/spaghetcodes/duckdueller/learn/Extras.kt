@@ -91,7 +91,7 @@ object Extras {
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
-        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; leadMul = 1.0; lastCastTick = -99; latHist.clear();
+        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; leadMul = 1.0 + (leadMul - 1.0) * 0.7; lastCastTick = -99; latHist.clear();
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
         Plan.reset()
         if (oddsLoaded) saveOdds()
@@ -137,7 +137,7 @@ object Extras {
     /** one record per cast: rods go out faster than they can be judged, so each waits for its own result (a new
      *  cast used to mark the last one as missed and its hit went to the new one - that skewed the lead learning) */
     private class Cast(val tick: Int, val kind: Int, val dist: Double, val lat: Double, val latSigned: Double,
-                       val air: Boolean, val good: Boolean)
+                       val air: Boolean, val good: Boolean, val learnedAim: Boolean, val aimErr: Double)
     private val pending = ArrayList<Cast>()
     private var pendingCast = -1      // (kept for reset) tick of the oldest cast waiting
     @Volatile private var lastLateral = 0.0
@@ -145,7 +145,7 @@ object Extras {
     fun rodCast() {
         Plan.onCast()
         pending.add(Cast(tickNo, kindOf(lastLateral, lastAirborne), lastDistX, lastLateral, latHist.lastOrNull() ?: 0.0,
-            lastAirborne, Plan.goodRodMoment()))
+            lastAirborne, Plan.goodRodMoment(), Mouse.rodAimLearnedNow, Mouse.aimError.toDouble()))
         if (pending.size > 4) settle(pending[0], false)
         lastCastTick = tickNo
     }
@@ -188,17 +188,24 @@ object Extras {
         val castDist = c.dist; val castLat = c.lat; val castAir = c.air; val castGood = c.good; val castLatSigned = c.latSigned
         // why did it miss? where they were going when the hook got there vs when we threw it
         var why = ""
-        if (!hit && !castAir && Math.abs(castLatSigned) > 0.06) {
+        if (!hit && !castAir && Math.abs(castLatSigned) > 0.06 && c.aimErr < 4.0 && !c.learnedAim) {
             val arrive = (best.spaghetcodes.duckdueller.bot.player.Mouse.hookTicks(castDist) + Ping.ticks()).toInt().coerceAtLeast(1)
             val idx = latTick.indexOfFirst { it >= c.tick + arrive }
             val then = (if (idx >= 0) latHist[idx] else latHist.lastOrNull()) ?: castLatSigned
             if (Math.signum(then) != Math.signum(castLatSigned) && Math.abs(then) > 0.03) {
-                leadMul = (leadMul * 0.85).coerceIn(0.55, 1.4); why = " (they turned before it got there: lead less, x%.2f)".format(java.util.Locale.ROOT, leadMul)
+                leadMul = (leadMul * 0.94).coerceIn(0.7, 1.25); why = " (they turned before it got there: lead less, x%.2f)".format(java.util.Locale.ROOT, leadMul)
             } else if (Math.abs(then) > 0.06) {
-                leadMul = (leadMul * 1.08).coerceIn(0.55, 1.4); why = " (they kept going: lead more, x%.2f)".format(java.util.Locale.ROOT, leadMul)
+                leadMul = (leadMul * 1.05).coerceIn(0.7, 1.25); why = " (they kept going: lead more, x%.2f)".format(java.util.Locale.ROOT, leadMul)
             }
         }
         Plan.onRodResult(hit, castDist)
+        // learned vs calculated aim: which one lands more (saved across restarts)
+        try {
+            loadAim(); val k = if (c.learnedAim) 0 else 1
+            aimCasts[k]++; if (hit) aimHits[k]++
+            if (aimCasts[k] > 300) { aimCasts[k] /= 2; aimHits[k] /= 2 }
+            aimFile.writeText("${aimHits[0]} ${aimCasts[0]} ${aimHits[1]} ${aimCasts[1]}")
+        } catch (e: Exception) { }
         // every cast, for the trainer (which casts land: distance, their sideways speed, air, the moment)
         event("rod %s: d=%.1f side=%.2f air=%s moment=%s".format(java.util.Locale.ROOT, if (hit) "LANDED" else "missed",
             castDist, castLat, castAir, if (castGood) "good" else "strafing") + why)
@@ -217,6 +224,28 @@ object Extras {
         // keep the long-run numbers recent: halve them once they get large
         val s = sessionOdds[c.kind]
         if (s.casts > 400) { s.casts /= 2; s.hits /= 2 }
+    }
+
+    // ---- learned rod aim vs the calculated one: hits / casts for each (0 = learned, 1 = calculated)
+    private val aimHits = IntArray(2); private val aimCasts = IntArray(2)
+    private var aimLoaded = false
+    private val aimFile get() = java.io.File(Learn.dir, "rod-aim.txt")
+    private fun loadAim() {
+        if (aimLoaded) return
+        aimLoaded = true
+        try { val v = aimFile.readText().trim().split(Regex("\\s+")).map { it.toInt() }
+            aimHits[0] = v[0]; aimCasts[0] = v[1]; aimHits[1] = v[2]; aimCasts[1] = v[3] } catch (e: Exception) { }
+    }
+    /** pick the aim for the next cast: try both until each has some casts, then the one that lands more
+     *  (still the other one now and then, in case it got better) */
+    fun pickRodAim() {
+        loadAim()
+        val rate = { k: Int -> (aimHits[k] + 1.0) / (aimCasts[k] + 3.0) }
+        Mouse.useLearnedRodAim = when {
+            aimCasts[0] < 15 || aimCasts[1] < 15 -> Math.random() < 0.5
+            Math.random() < 0.1 -> rate(0) < rate(1)
+            else -> rate(0) > rate(1)
+        }
     }
 
     /** Chance our next rod lands, against how they're moving right now. */
@@ -355,6 +384,7 @@ object Extras {
         // while they're still switching off the rod
         if (selfHit && dist > 3.3 && (oppHeld.contains("fishing") || theirHook?.caughtEntity === p)) {
             roddedTicks = 14; rodBackDone = false
+            Plan.theirRodLanded()
             if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 8 }
             Plan.hold(14)
             event("rodded - out of their line")
@@ -409,6 +439,10 @@ object Extras {
 
         // ---- the fight cycle (opener / entry / fight / reset)
         Plan.tick(p, opp, dist, closing, oppHit, selfHit, rushing() && rushFromRod)
+        // they walked in without us having landed anything: the plan asks for a rod instead of a step-in
+        if (Plan.takeRodRequest() && !RodState.busy() && !Mouse.isUsingProjectile() && !rushing()) {
+            Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
+        }
 
         // ---- HUD text
         val r = Tactics.recorded

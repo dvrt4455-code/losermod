@@ -153,6 +153,29 @@ object Mouse {
         return (then - now).toFloat().coerceIn(-12f, 12f)
     }
 
+    /** chosen per cast by Extras: use the learned rod aim this time? / was it used for the cast in the air */
+    @Volatile var useLearnedRodAim = false
+    @Volatile var rodAimLearnedNow = false
+
+    /** Keep the rod's pitch on their body: the logs had casts 18-30 deg down at 5-6 blocks (into the ground in front
+     *  of them) and none of those landed. The hook drops a little on the way, so the window sits that much higher;
+     *  someone in the air gets more room below (they come down while it flies). */
+    private fun rodPitchOnBody(pitch: Float): Float {
+        val p = DuckDueller.mc.thePlayer ?: return pitch
+        val o = DuckDueller.bot?.opponent() ?: return pitch
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        val flat = kotlin.math.sqrt(dx * dx + dz * dz)
+        if (flat < 1.5) return pitch
+        val t = hookTicks(flat)
+        var drop = 0.0; var vy = 0.0
+        for (i in 1..t.toInt()) { vy = (vy - 0.04) * 0.92; drop -= vy }
+        val eye = p.posY + p.eyeHeight
+        fun pitchTo(y: Double) = (-Math.toDegrees(kotlin.math.atan2(y - eye, flat))).toFloat()
+        val low = pitchTo(o.posY + (if (o.onGround) 0.15 else -0.8) + drop)    // lowest aim (feet)
+        val high = pitchTo(o.posY + 1.75 + drop)                                  // highest aim (head)
+        return pitch.coerceIn(high, low)
+    }
+
     /** Up close (2.5-4 blocks): aim the hook lower, at their legs - it gets there before a sidestep moves them out
      *  of the line (the body swings out first, the feet last). Tuned (rod_low, blocks below the usual aim point). */
     private fun closeRodDrop(): Float {
@@ -467,10 +490,13 @@ object Mouse {
                 if (rodSmooth) {
                     // aim learned from players' casts that hooked (how far ahead, how high), when there is one
                     if (rodAiming) {
-                        val learned = best.spaghetcodes.duckdueller.learn.Learn.rodAim()
+                        // the learned aim only while it lands at least as often as the calculated one (Extras keeps score)
+                        val learned = if (useLearnedRodAim) best.spaghetcodes.duckdueller.learn.Learn.rodAim() else null
+                        rodAimLearnedNow = learned != null
                         if (learned != null) { rotations[0] = learned[0]; rotations[1] = learned[1] }
                         else { rotations[0] += rodLeadYaw(); rotations[1] += rodLeadPitch() }
                         rotations[1] += closeRodDrop()
+                        rotations[1] = rodPitchOnBody(rotations[1])
                     }
                     rodStep(rotations, maxRotH, maxRotV, lookRand)
                     return

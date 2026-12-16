@@ -45,7 +45,10 @@ object Tune {
         "rw_after_hit" to 1.0, "rw_after_ticks" to 5.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0,
         // the clip cycle: S-tap after close sword hits (share, ms), how long a combo counts as ours (ticks), how far
         // our hit has to carry them before the combo-ending rod, how long a landed close rod keeps it on the sword
-        "stap_close" to 0.75, "stap_ms" to 110.0, "combo_ticks" to 12.0, "combo_rod_dist" to 3.4, "rod_follow_ms" to 500.0
+        "stap_close" to 0.75, "stap_ms" to 110.0, "combo_ticks" to 12.0, "combo_rod_dist" to 3.4, "rod_follow_ms" to 500.0,
+        // close rods landing at least this often: no slow-down after a close miss (full rhythm). Someone walking in
+        // without us landing anything gets a rod, not a step-in (1); their rod missing counts as an opening (0 = no)
+        "rod_close_ok" to 0.45, "walkin_rod" to 1.0, "entry_their_miss" to 0.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

@@ -790,6 +790,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "combo_ticks": (12, 8, 18, 2),          # ticks after our hit that the combo counts as ours (no rods mid-combo)
     "combo_rod_dist": (3.4, 3.0, 4.2, 0.2), # our hit carried them past this: rod them out (the combo is over)
     "rod_follow_ms": (500, 250, 900, 100),  # after a close rod lands: sword follow-up, no rod for this long
+    "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
+    "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
+    "entry_their_miss": (0, 0, 1, 1),       # their rod missing counts as an opening (only while ahead in rods)
     "rw_not_sword": (1, 0, 1, 1),           # they aren't holding a sword
     "rw_turned": (1, 0, 1, 1),              # they're turned away from us
     "rw_rodded_back": (0, 0, 1, 1),         # their rod just hooked us: rod straight back
@@ -812,7 +815,8 @@ def tune_params(name):
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
-               "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
+               "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
+               "rod_close_ok", "walkin_rod", "entry_their_miss"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",

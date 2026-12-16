@@ -113,7 +113,7 @@ object Plan {
     var critHits = 0; private set
 
     fun reset() {
-        phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99
+        phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99; rodScore = 0.0; rodRequested = false
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
@@ -354,13 +354,29 @@ object Plan {
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
-        !(System.currentTimeMillis() < noRodUntil && dist < 7f) &&
+        // (only up close, and only while close rods aren't landing - once they land often, full rhythm again)
+        !(System.currentTimeMillis() < noRodUntil && dist < 6f && !closeRodsLanding()) &&
         // missed twice in a row up close: the next close one waits for a moment it can land (they're reading it)
-        !(missStreak >= 2 && dist < 6f && !goodRodMoment()) &&
+        !(missStreak >= 2 && dist < 6f && !goodRodMoment() && !closeRodsLanding()) &&
         // our close rod just landed: the sword follow-up, not another rod
         !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
     @Volatile private var swordFollowUntil = 0L
+    /** close rods land often enough (this opponent / lately) that a miss up close needn't slow the rhythm */
+    fun closeRodsLanding() = Extras.rodChance(oppLateral) >= Tune.p("rod_close_ok")
+    // ---- rod exchange: our rods that land minus theirs on us (recent ones count more). Behind = keep rodding
+    @Volatile var rodScore = 0.0; private set
+    fun theirRodLanded() { rodScore = rodScore * 0.85 - 1.0; Extras.note("their rod got us (rod score %+.1f)".format(java.util.Locale.ROOT, rodScore)) }
+    fun rodAhead() = rodScore >= 0.0
+    // ---- someone walks in without us having landed anything: rod them (Extras throws it), don't step in
+    @Volatile private var rodRequestAt = 0L
+    @Volatile private var rodRequested = false
+    fun takeRodRequest(): Boolean { val r = rodRequested; rodRequested = false; return r }
+    private fun requestRod(why: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - rodRequestAt < 450 || RodState.busy() || Mouse.isUsingProjectile() || eating()) return false
+        rodRequestAt = now; rodRequested = true; Extras.note(why); return true
+    }
     @Volatile private var swordHit = false             // our last hit was a sword hit (not a rod)
     /** our combo is on: our hit was the last one, recently, and they're still close. No rods mid-combo (the clips
      *  rod only once the combo ends) */
@@ -378,6 +394,7 @@ object Plan {
     fun onRodResult(hit: Boolean, dist: Double) {
         if (hit) {
             missStreak = 0
+            rodScore = rodScore * 0.85 + 1.0
             // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
             if (dist < 5.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
             return
@@ -409,7 +426,7 @@ object Plan {
      *  (the hit-then-rod window right after the hit is a separate rule and still allowed) */
     fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && sinceOurHit in 6..14 && lastDist > 4.0) || oppHealth <= 4f
     /** after a few missed rods: mix the rhythm up (longer, uneven gaps) so it isn't a steady back-and-forth */
-    fun gapMul() = if (holdSince >= 0) 1.0 + Math.random() * 0.8 else 1.0
+    fun gapMul(dist: Float = 0f) = if (holdSince >= 0 && dist < 6f && !closeRodsLanding()) 1.0 + Math.random() * 0.8 else 1.0
     @Volatile private var lastDist = 99.0
     fun eating() = System.currentTimeMillis() < eatingUntil
 
@@ -418,7 +435,7 @@ object Plan {
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
-    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") + "  their reach ~${"%.1f".format(java.util.Locale.ROOT, reachNow)}" + (if (nearTicks > 100) "  rods %.1f/s (clips 2.3)".format(java.util.Locale.ROOT, nearCasts / (nearTicks / 20.0)) else "") +
+    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") + "  their reach ~${"%.1f".format(java.util.Locale.ROOT, reachNow)}  rod score ${"%+.1f".format(java.util.Locale.ROOT, rodScore)}" + (if (nearTicks > 100) "  rods %.1f/s (clips 2.3)".format(java.util.Locale.ROOT, nearCasts / (nearTicks / 20.0)) else "") +
         (entryReason?.let { r -> val s = entryScores["open:$r"]; if (s != null && s.n >= 3) "  [$r: ${"%+.1f".format(java.util.Locale.ROOT, s.mean())}]" else "" } ?: "")
 
     private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }
@@ -527,18 +544,24 @@ object Plan {
                     // inside their reach and they're still coming: backing up is slower than their walk, standing is
                     // the worst (they hit, we can't). Step all the way in - our own movement shows on our screen at
                     // once, theirs late. Scored like any opening, so it stops if it doesn't pay against them.
-                    oppItem.contains("sword") && dist < danger() && closing > 0.1 -> enter("inside their reach - step in", p, opp)
+                    // they walk in on us without us having landed a rod: rod them as they come (the clip), and the
+                    // sword follows if it lands
+                    oppItem.contains("sword") && dist < danger() && closing > 0.1 ->
+                        if (Tune.i("walkin_rod") == 1) { requestRod("they walk in - rod them") } else enter("inside their reach - step in", p, opp)
                     // backed off as long as it should (or a wall is behind) and they keep following: don't keep running
                     dist < danger() && dist > 3.6 && !oppItem.contains("bow") && (spaceTicks >= Tune.i("space_ticks") || wallBehind) && sinceTheirHit > 6 ->
-                        enter(if (wallBehind) "wall behind - step in" else "they keep following - step in", p, opp)
+                        if (!wallBehind && Tune.i("walkin_rod") == 1) { requestRod("they keep following - rod them") }
+                        else enter(if (wallBehind) "wall behind - step in" else "they keep following - step in", p, opp)
                     dist < 6.5 && turned -> enter("they turned", p, opp)
                     dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
-                    dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
+                    dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit && rodAhead() -> enter("they whiffed", p, opp)
                     // they're low - but only an opening if we aren't lower (going in at 1 hp vs 3 lost it)
-                    dist < 7.0 && opp.health <= Tune.p("low_hp") && p.health >= opp.health -> enter("they're low", p, opp)
+                    dist < 7.0 && opp.health <= Tune.p("low_hp") && p.health >= opp.health && rodAhead() -> enter("they're low", p, opp)
                     dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
                     // their rod came back empty: they're switching back, nothing coming for a moment
-                    theirRodMissed && dist in 3.5..7.5 -> enter("their rod missed", p, opp)
+                    // (their rod missing isn't our advantage - in the logs half the entries were this. Off unless the
+                    // trainer finds it pays, and only while we're ahead in the rod exchange)
+                    Tune.i("entry_their_miss") == 1 && rodAhead() && theirRodMissed && dist in 3.5..7.5 -> enter("their rod missed", p, opp)
                     // on the edge: knock them off
                     oppEdge != null && dist < 6.0 && Tune.i("edge_push") == 1 -> enter("they're by an edge", p, opp)
                 }

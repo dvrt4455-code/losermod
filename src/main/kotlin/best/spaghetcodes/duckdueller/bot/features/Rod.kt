@@ -22,6 +22,7 @@ interface Rod {
     fun useRod() {
         if (ThrowMatch.active || RodState.busy()) return
         RodState.busySince = System.currentTimeMillis()
+        best.spaghetcodes.duckdueller.learn.Extras.pickRodAim()
         // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
         val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
         Mouse.stopLeftAC()
@@ -69,7 +70,8 @@ interface Rod {
         if (opp != null && waited < T.i("rod_wait")) {
             val dist = mc_.thePlayer.getDistanceToEntity(opp).toDouble().coerceAtLeast(1.0)
             val tol = (Math.toDegrees(Math.atan(0.55 / dist)) * T.p("rod_aim_tol")).coerceIn(1.5, 9.0)
-            val badMoment = dist < 7.0 && !best.spaghetcodes.duckdueller.learn.Plan.goodRodMoment() && waited < 2
+            val badMoment = dist < 6.0 && !best.spaghetcodes.duckdueller.learn.Plan.goodRodMoment() && waited < 2 &&
+                !best.spaghetcodes.duckdueller.learn.Plan.closeRodsLanding()
             if (Mouse.aimError > tol || badMoment) {
                 TimeUtils.setTimeout(fun () { castRod(quick, waited + 1) }, RandomUtils.randomIntInRange(40, 60))
                 return
