@@ -289,7 +289,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
             // from 8+ blocks the hook takes too long at our delay (0 of 10 landed in the logs): only at someone running
             // straight at us, otherwise wait until they're closer
-            val farOk = distance <= 8f || (closing > 0.15 && lateral < 0.1)
+            // (rods at any range up to rod_max now: far ones used to miss because the rod was swapped away before the
+            // hook got there - it's held out until it arrives now, see Rod)
+            val farOk = true
             val clipRod = clip && farOk && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
@@ -377,6 +379,14 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     -1 -> movePriority[0] += 1
                     1 -> movePriority[1] += 1
                     else -> clear = true
+                }
+            }
+
+            // backing off: circle toward the open side instead of straight back (walls / edges), so it doesn't get pinned
+            if (backingOff) {
+                when (plan.circleSide()) {
+                    -1 -> { clear = false; randomStrafe = false; movePriority[0] += 8 }
+                    1 -> { clear = false; randomStrafe = false; movePriority[1] += 8 }
                 }
             }
 

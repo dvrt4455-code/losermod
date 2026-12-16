@@ -89,6 +89,10 @@ interface Rod {
         best.spaghetcodes.duckdueller.learn.Extras.rodCast()
         best.spaghetcodes.duckdueller.learn.Ping.onCast(mc_.thePlayer)
         val r = if (quick) T.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
+        // let the hook ride: switching off the rod removes the hook, so at range keep it out until the hook has had time
+        // to reach them (flight ~250ms at 6 blocks, ~450ms at 9). Up close the quick swap back stays
+        val castD = opp?.let { Math.hypot(it.posX - mc_.thePlayer.posX, it.posZ - mc_.thePlayer.posZ) } ?: 0.0
+        val rideMs = if (castD >= 4.5) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(50, 90)).toInt() else 0
         Mouse.rClick(r)
         TimeUtils.setTimeout(fun () {
             Mouse.setUsingProjectile(false)
@@ -96,7 +100,9 @@ interface Rod {
             // back onto their body: quickly up close (a slow settle left the sword aiming at their feet for most of
             // the next exchange), eased further out where there's time
             val d = opp?.let { Math.hypot(it.posX - mc_.thePlayer.posX, it.posZ - mc_.thePlayer.posZ) } ?: 9.0
-            if (d < 5.5) {
+            if (steady) {
+                // smooth: nothing to settle - the camera never left them
+            } else if (d < 5.5) {
                 Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(40, 80)
                 Mouse.swordSnapUntil = System.currentTimeMillis() + 350
             } else Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
@@ -112,7 +118,7 @@ interface Rod {
                     Mouse.startLeftAC()
                 }
             }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
-        }, r + if (quick) T.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400))
+        }, maxOf(r + if (quick) T.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400), rideMs))
     }
 
 }

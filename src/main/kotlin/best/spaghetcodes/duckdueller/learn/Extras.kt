@@ -397,14 +397,15 @@ object Extras {
         if (pending.isNotEmpty()) {
             val holdingRod = p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true
             // a hit goes to the oldest cast whose hook could have got there by now (hook flight + our delay)
-            val window = 6 + Ping.ticks().toInt()
+            // each cast's window: its hook's flight time to them + our delay + a little (far hooks take 8-9 ticks)
+            fun window(c: Cast) = maxOf(6, Mouse.hookTicks(c.dist).toInt() + 3) + Ping.ticks().toInt()
             if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp || dist > 3.4)) {
-                val c = pending.firstOrNull { tickNo - it.tick <= window + 1 &&
+                val c = pending.firstOrNull { tickNo - it.tick <= window(it) + 1 &&
                     tickNo - it.tick >= (best.spaghetcodes.duckdueller.bot.player.Mouse.hookTicks(it.dist) * 0.5).toInt() }
-                    ?: pending.firstOrNull { tickNo - it.tick <= window + 1 }
+                    ?: pending.firstOrNull { tickNo - it.tick <= window(it) + 1 }
                 if (c != null) settle(c, true)
             }
-            for (c in pending.toList()) if (tickNo - c.tick > window) settle(c, false)
+            for (c in pending.toList()) if (tickNo - c.tick > window(c)) settle(c, false)
         }
 
         // ---- rod-hit rush
@@ -417,7 +418,7 @@ object Extras {
             if (traded) event("rod trade - even, no rush")
             // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
             // those pushes): the landed rod is free knockback, keep rodding
-            else if (dist > Tune.p("rush_max_dist")) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist))
+            else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist))
             else { rushDelay = Tune.i("rodhit_delay"); rushFromRod = true; event("rod hit -> rush") }
         }
         // they hit back while we're on the way in (and we haven't reached them): stop the charge

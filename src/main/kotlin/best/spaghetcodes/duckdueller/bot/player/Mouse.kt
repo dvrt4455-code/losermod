@@ -471,6 +471,21 @@ object Mouse {
                 // strafe-jumpers: lead their locked-in air path with the sword aim
                 if (!_runningAway && !_usingPotion && !_usingProjectile && !rodAiming) rotations[0] += airLeadYaw()
 
+                // the clip's rod: same smooth camera as the sword (no fast rod swing, no snap back after the cast) -
+                // the target just shifts a little: small lead, kept on their body, the learned miss correction
+                val steadyRod = best.spaghetcodes.duckdueller.learn.Tune.i("rod_steady") == 1
+                if (steadyRod && rodAiming && !_runningAway && !_usingPotion) {
+                    rodAimLearnedNow = false
+                    rotations[0] += rodLeadYaw().coerceIn(-3f, 3f)
+                    rotations[1] = rodPitchOnBody(rotations[1])
+                    val o = DuckDueller.bot?.opponent()
+                    if (o != null) {
+                        val fix = best.spaghetcodes.duckdueller.learn.Extras.rodAimFix(
+                            Math.hypot(o.posX - DuckDueller.mc.thePlayer.posX, o.posZ - DuckDueller.mc.thePlayer.posZ))
+                        rotations[0] += fix[0] + rodJitter[0]; rotations[1] += fix[1] + rodJitter[1]
+                    }
+                }
+
                 val lookRand = (DuckDueller.config?.lookRand ?: 0).toDouble()
                 var dyaw = ((rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
                 var dpitch = ((rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
@@ -484,7 +499,7 @@ object Mouse {
 
                 aimError = kotlin.math.sqrt((dyaw * dyaw + dpitch * dpitch).toDouble()).toFloat()
 
-                val rodSmooth = (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion
+                val rodSmooth = !steadyRod && (rodAiming || System.currentTimeMillis() < rodSettleUntil) && !_runningAway && !_usingPotion
 
                 val maxRotH = (DuckDueller.config?.lookSpeedHorizontal ?: 10).toFloat() * factor
                 val maxRotV = (DuckDueller.config?.lookSpeedVertical ?: 5).toFloat() * factor

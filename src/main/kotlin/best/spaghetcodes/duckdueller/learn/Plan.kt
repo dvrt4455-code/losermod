@@ -362,6 +362,30 @@ object Plan {
         !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
     @Volatile private var swordFollowUntil = 0L
+    // ---- room around us (blocks before a wall or a drop): straight back, back-left, back-right (as we face them)
+    @Volatile var backRoom = 3.0; private set
+    @Volatile private var leftRoom = 3.0
+    @Volatile private var rightRoom = 3.0
+    private var circleSideNow = 0
+    private var circleHeld = 0
+    private fun room(p: EntityPlayer, dx: Double, dz: Double): Double {
+        var t = 0.5
+        while (t <= 3.0) {
+            val x = p.posX + dx * t; val z = p.posZ + dz * t
+            if (solid(x, p.posY + 0.5, z) || solid(x, p.posY + 1.5, z) || (p.onGround && drop(x, p.posY, z))) return t - 0.5
+            t += 0.5
+        }
+        return 3.0
+    }
+    /** while backing off: which way to circle (-1 = A, 1 = D, 0 = straight) - toward the open side, so it doesn't get
+     *  pinned against a wall or an edge */
+    fun circleSide() = circleSideNow
+    /** a wall / edge behind and no room to slide either way */
+    fun cornered() = backRoom < 2.0 && maxOf(leftRoom, rightRoom) < 1.5
+    // ---- out-reached: hit twice lately from beyond our own swing range
+    private val outreachTicks = ArrayList<Int>()
+    fun outreached() = outreachTicks.size >= 2
+    private var outreachNoteAt = -99
     /** close rods land often enough (this opponent / lately) that a miss up close needn't slow the rhythm */
     fun closeRodsLanding() = Extras.rodChance(oppLateral) >= Tune.p("rod_close_ok")
     // ---- rod exchange: our rods that land minus theirs on us (recent ones count more). Behind = keep rodding
@@ -460,6 +484,7 @@ object Plan {
                 cheatPts++
                 if (cheatPts >= 2 && !suspect) { suspect = true; Extras.note("they hit from far while not moving in: likely reach - careful") }
             }
+            if (prevDist > Tune.p("swing_dist") + Ping.extra()) outreachTicks.add(tickNo)
             reachHits.add(prevDist)
             if (reachHits.size > 20) reachHits.removeAt(0)
             val s = reachHits.sorted()
@@ -486,6 +511,23 @@ object Plan {
         val ux = (opp.posX - p.posX) / dist.coerceAtLeast(0.1); val uz = (opp.posZ - p.posZ) / dist.coerceAtLeast(0.1)
         val oyaw = Math.toRadians(opp.rotationYaw.toDouble())
         val theirLook = -Math.sin(oyaw) * -ux + Math.cos(oyaw) * -uz     // 1 = looking straight at us
+        outreachTicks.removeAll { tickNo - it > 160 }
+        // room behind us, and diagonally back-left / back-right (right = D while facing them = (-uz, ux))
+        val s2 = Math.sqrt(0.5)
+        backRoom = room(p, -ux, -uz)
+        leftRoom = room(p, (-ux + uz) * s2, (-uz - ux) * s2)
+        rightRoom = room(p, (-ux - uz) * s2, (-uz + ux) * s2)
+        if (circleHeld > 0) circleHeld--
+        val curRoom = when (circleSideNow) { -1 -> leftRoom; 1 -> rightRoom; else -> 0.0 }
+        if (circleHeld == 0 || curRoom < 1.0) {
+            circleSideNow = when {
+                maxOf(leftRoom, rightRoom) < 1.0 -> 0
+                Math.abs(leftRoom - rightRoom) < 0.5 && circleSideNow != 0 && curRoom >= 1.0 -> circleSideNow
+                leftRoom >= rightRoom -> -1
+                else -> 1
+            }
+            circleHeld = 15
+        }
         turnedTicks = if (theirLook < 0.25) turnedTicks + 1 else 0
         val turned = turnedTicks >= 3
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
@@ -541,6 +583,20 @@ object Plan {
                     // they're on the bow/rod - sword "pokes" from out there are our delay, walking in on those loses)
                     pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
                     !clean -> {}
+                    // ---- a little aggression, only where backing off is about to fail:
+                    // cornered (wall / edge behind, no room to slide): rod them as they come; if the rod can't go or
+                    // didn't stop them, step in on our terms instead of getting pinned
+                    Tune.i("aggr_corner") == 1 && cornered() && oppItem.contains("sword") && dist < danger() + 1.5 && closing > 0.03 ->
+                        if (System.currentTimeMillis() - rodRequestAt > 700 && !requestRod("cornered - rod them") && dist < danger())
+                            enter("cornered - step in", p, opp)
+                    // out-reached (hit twice lately from beyond our swing range) and hanging at their reach: get out to
+                    // rod range if there's room, else step in right after their swing
+                    Tune.i("aggr_outreach") == 1 && outreached() && oppItem.contains("sword") && dist < danger() &&
+                        dist > Tune.p("swing_dist") + Ping.extra() ->
+                        if (backRoom >= 2.5) {
+                            spaceTicks = 0
+                            if (tickNo - outreachNoteAt > 40) { outreachNoteAt = tickNo; Extras.note("out-reached - back out to rod range") }
+                        } else if (oppSwingAgo in 1..3) enter("out-reached - step in after their swing", p, opp)
                     // inside their reach and they're still coming: backing up is slower than their walk, standing is
                     // the worst (they hit, we can't). Step all the way in - our own movement shows on our screen at
                     // once, theirs late. Scored like any opening, so it stops if it doesn't pay against them.
@@ -554,7 +610,7 @@ object Plan {
                         else enter(if (wallBehind) "wall behind - step in" else "they keep following - step in", p, opp)
                     dist < 6.5 && turned -> enter("they turned", p, opp)
                     dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
-                    dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit && rodAhead() -> enter("they whiffed", p, opp)
+                    Tune.i("aggr_whiff") == 1 && dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
                     // they're low - but only an opening if we aren't lower (going in at 1 hp vs 3 lost it)
                     dist < 7.0 && opp.health <= Tune.p("low_hp") && p.health >= opp.health && rodAhead() -> enter("they're low", p, opp)
                     dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
