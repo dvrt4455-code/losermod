@@ -155,6 +155,11 @@ object Mouse {
 
     /** chosen per cast by Extras: use the learned rod aim this time? / was it used for the cast in the air */
     @Volatile var useLearnedRodAim = false
+    private var wasRodAiming = false
+    private var rodBlendUntil = 0L
+    private var rodOffYaw = 0f
+    private var rodOffPitch = 0f
+    private const val RodBlendMs = 400f
     private var learnedAimBadTicks = 0
     private var learnedAimOffUntil = 0L
     /** a small per-cast variation so it never throws the exact same angle (picked when the rod comes out) */
@@ -476,6 +481,17 @@ object Mouse {
                 // the clip's rod: same smooth camera as the sword (no fast rod swing, no snap back after the cast) -
                 // the target just shifts a little: small lead, kept on their body, the learned miss correction
                 val steadyRod = best.spaghetcodes.duckdueller.learn.Tune.i("rod_steady") == 1
+                val baseYaw = rotations[0]; val basePitch = rotations[1]
+                val nowMsR = System.currentTimeMillis()
+                // the rod just went away: don't jump the target back onto them - the rod's aim offset fades out over
+                // ~0.4 s, so the camera drifts back instead of snapping
+                if (wasRodAiming && !rodAiming) rodBlendUntil = nowMsR + RodBlendMs
+                wasRodAiming = rodAiming
+                if (rodAiming && !steadyRod) { rodOffYaw = 0f; rodOffPitch = 0f }
+                if (!rodAiming && nowMsR < rodBlendUntil && !_runningAway && !_usingPotion && !_usingProjectile) {
+                    val f = ((rodBlendUntil - nowMsR).toFloat() / RodBlendMs).coerceIn(0f, 1f)
+                    rotations[0] += rodOffYaw * f; rotations[1] += rodOffPitch * f
+                }
                 if (steadyRod && rodAiming && !_runningAway && !_usingPotion) {
                     rodAimLearnedNow = false
                     rotations[0] += rodLeadYaw().coerceIn(-3f, 3f)
@@ -486,6 +502,7 @@ object Mouse {
                             Math.hypot(o.posX - DuckDueller.mc.thePlayer.posX, o.posZ - DuckDueller.mc.thePlayer.posZ))
                         rotations[0] += fix[0] + rodJitter[0]; rotations[1] += fix[1] + rodJitter[1]
                     }
+                    rodOffYaw = rotations[0] - baseYaw; rodOffPitch = rotations[1] - basePitch
                 }
 
                 val lookRand = (DuckDueller.config?.lookRand ?: 0).toDouble()
@@ -538,6 +555,14 @@ object Mouse {
                 lastStepYaw = 0f
                 lastStepPitch = 0f
 
+                if (nowMsR < rodBlendUntil && !_runningAway && !_usingPotion && !_usingProjectile) {
+                    val k = RandomUtils.randomDoubleInRange(0.3, 0.45).toFloat()
+                    val capH = minOf(maxRotH, 6f) * RandomUtils.randomDoubleInRange(0.8, 1.15).toFloat()
+                    val capV = minOf(maxRotV, 4f) * RandomUtils.randomDoubleInRange(0.8, 1.15).toFloat()
+                    DuckDueller.mc.thePlayer.rotationYaw += (dyaw * k).coerceIn(-capH, capH)
+                    DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + (dpitch * k).coerceIn(-capV, capV)).coerceIn(-90f, 90f)
+                    return
+                }
                 // back from a close rod and still off their body: a quick catch-up first (fast, still eased - not a snap)
                 if (System.currentTimeMillis() < swordSnapUntil && aimError > 3f && !_runningAway && !_usingPotion && !_usingProjectile) {
                     val k = RandomUtils.randomDoubleInRange(0.55, 0.75).toFloat()
