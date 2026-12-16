@@ -62,6 +62,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     private var nextClipRodAt = 0L
     private var backingOff = false
     private var openerSeen = 0L
+    private var lastRodRangeDist = 99.0
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -228,7 +229,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // player is moving (their hit rate this match, strafing or not). At range a miss costs little.
             val lateral = Math.abs((op.posX - op.lastTickPosX) * -uz + (op.posZ - op.lastTickPosZ) * ux)
             val chance = best.spaghetcodes.duckdueller.learn.Extras.rodChance(lateral)
-            val farEnough = distance >= 3.3 + closing.coerceAtLeast(0.0) * 6.5 + 0.7
+            // the rod's round trip (switch, cast, back) is ~5 ticks: the sword just has to be back before they're in reach.
+            // (the old margin blocked every rod while both sprint in - exactly when the clips rod)
+            val farEnough = distance >= 3.6 + closing.coerceAtLeast(0.0) * T.p("rod_trip")
             val rodSafe = distance >= T.p("rod_close_min") &&
                 (farEnough || (closing <= T.p("rod_close_closing") && chance >= T.p("rod_close_minp")))
             val comboGoing = false
@@ -252,10 +255,13 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val waitForJump = jumper && op.onGround && distance < 7f && T.i("rod_jump_wait") == 1
             // a new opener: look for the rod straight away instead of waiting out the last rod's gap
             if (plan.openerAt != openerSeen) { openerSeen = plan.openerAt; nextClipRodAt = 0L }
+            // coming into rod range from further out: the first rod goes straight away
+            if (lastRodRangeDist > T.p("rod_max") && distance <= T.p("rod_max")) nextClipRodAt = 0L
+            lastRodRangeDist = distance.toDouble()
             val rhythm = plan.rhythmRods(op.health)
-            val clipRod = clip && plan.rodAllowed() && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+            val clipRod = clip && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
-            if ((rodNow && plan.rodAllowed() && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+            if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in

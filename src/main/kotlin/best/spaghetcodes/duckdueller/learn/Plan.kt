@@ -270,7 +270,7 @@ object Plan {
     @Suppress("UNUSED_PARAMETER")
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
-    fun rodAllowed() = phase != Phase.ENTRY && !eating()
+    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= 5.5f) && !eating()   // the walk-in can still rod from range
     /** rhythm rods: on everywhere (clips: hit, then rod) except while chasing someone our own hit just sent flying
      *  (the hit-then-rod window right after the hit is a separate rule and still allowed) */
     fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && sinceOurHit in 6..14 && lastDist > 4.0) || oppHealth <= 4f
