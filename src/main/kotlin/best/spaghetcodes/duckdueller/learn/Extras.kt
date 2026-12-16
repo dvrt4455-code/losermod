@@ -1,0 +1,125 @@
+package best.spaghetcodes.duckdueller.learn
+
+import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.features.Rod
+import best.spaghetcodes.duckdueller.bot.features.RodState
+import best.spaghetcodes.duckdueller.bot.player.Mouse
+import best.spaghetcodes.duckdueller.bot.player.Movement
+import net.minecraft.entity.projectile.EntityFishHook
+import net.minecraft.entity.player.EntityPlayer
+
+/**
+ * Classic extras, each with timings the trainer tunes (Tune / TUNE_SPACE):
+ *  - rod-hit rush: when our rod hooks them, sprint straight in and swing the moment they're in reach (the clips' combo start)
+ *  - rod dodge: when their hook is flying at us, strafe out of its line (or jump)
+ *  - combo escape: after taking several hits in a row without answering, cast a rod to break their combo
+ * and a short text of what the bot is doing, for the on-screen tactics HUD.
+ */
+object Extras {
+    // ---- HUD
+    @Volatile var hudLine = ""
+    @Volatile var hudEvent = ""
+    @Volatile var hudEventUntil = 0L
+    private val MOVES = arrayOf("own", "push", "push+L", "push+R", "hold+L", "hold+R", "back")
+    private val HITS = arrayOf("keep", "W-tap", "S-tap", "block-hit", "long W-tap")
+    private val JUMPS = arrayOf("ground", "jump in", "jump-reset")
+    private val ITEMS = arrayOf("sword", "rod", "bow")
+
+    private fun event(s: String) { hudEvent = s; hudEventUntil = System.currentTimeMillis() + 900 }
+
+    // ---- state
+    private var lastOppHurt = 0
+    private var lastSelfHurt = 0
+    private var rushTicks = 0
+    private var rushDelay = -1
+    private var hitsInARow = 0
+    private val dodged = HashSet<Int>()
+    private var dodgeDir = 0
+    private var dodgeTicks = 0
+
+    fun reset() {
+        lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
+        dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""
+    }
+
+    fun rushing() = rushTicks > 0 || rushDelay >= 0
+
+    /** Every tick of a classic match. */
+    fun tick(p: EntityPlayer, opp: EntityPlayer) {
+        val dx = opp.posX - p.posX; val dz = opp.posZ - p.posZ
+        val dist = Math.sqrt(dx * dx + dz * dz)
+        val oppHit = opp.hurtTime > lastOppHurt
+        val selfHit = p.hurtTime > lastSelfHurt
+        lastOppHurt = opp.hurtTime; lastSelfHurt = p.hurtTime
+
+        // ---- rod-hit rush
+        val hook = p.fishEntity
+        if (oppHit && dist > 3.2 && (hook != null || Mouse.isUsingProjectile()) && Tune.i("rodhit_rush") == 1) {
+            rushDelay = Tune.i("rodhit_delay")
+            event("rod hit -> rush")
+        }
+        if (rushDelay >= 0) {
+            if (rushDelay == 0) { rushTicks = 12; rushDelay = -1 } else rushDelay--
+        }
+        if (rushTicks > 0) {
+            rushTicks--
+            if (!Movement.learnedControl) { Movement.startForward(); if (p.onGround || p.isSprinting) Movement.startSprinting() }
+            val on = DuckDueller.mc.objectMouseOver?.entityHit === opp
+            if (on && dist < 3.3 && !Mouse.isUsingProjectile()) { Mouse.leftClick(); rushTicks = 0 }
+            if (dist < 2.0) rushTicks = 0
+        }
+
+        // ---- combo escape
+        if (oppHit) hitsInARow = 0
+        if (selfHit) hitsInARow++
+        val need = Tune.i("escape_hits")
+        if (need in 2..5 && hitsInARow >= need && dist in 2.0..7.0 && !RodState.busy() && !Mouse.isUsingProjectile()) {
+            (DuckDueller.bot as? Rod)?.useRod()
+            hitsInARow = 0
+            event("combo escape rod")
+        }
+
+        // ---- rod dodge
+        if (dodgeTicks > 0) { dodgeTicks--; if (dodgeTicks == 0) dodgeDir = 0 }
+        val mode = Tune.i("rod_dodge")
+        if (mode != 0 && dodgeTicks == 0) {
+            for (e in DuckDueller.mc.theWorld.loadedEntityList) {
+                if (e !is EntityFishHook || e.angler !== opp || e.entityId in dodged) continue
+                val hx = p.posX - e.posX; val hz = p.posZ - e.posZ
+                val hd = Math.sqrt(hx * hx + hz * hz)
+                val speed = Math.sqrt(e.motionX * e.motionX + e.motionZ * e.motionZ)
+                if (hd > 6.0 || hd < 1.0 || speed < 0.25) continue
+                // coming at us: heading within a narrow cone of our position
+                val cos = (e.motionX * hx + e.motionZ * hz) / (speed * hd)
+                if (cos < 0.93) continue
+                dodged.add(e.entityId)
+                if (dodged.size > 64) dodged.clear()
+                // step to the side the hook is less on (cross product sign tells which side of its line we're on)
+                val s = Math.signum(e.motionX * hz - e.motionZ * hx).let { if (it == 0.0) 1.0 else it }
+                val nx = -e.motionZ * s; val nz = e.motionX * s           // away from the hook's line, on our side
+                // our facing decides which key is which side (D = right = (-cos yaw, -sin yaw))
+                val yaw = Math.toRadians(p.rotationYaw.toDouble())
+                val sideDot = nx * -Math.cos(yaw) + nz * -Math.sin(yaw)
+                if (mode == 1 || mode == 3) { dodgeDir = if (sideDot > 0) 1 else -1; dodgeTicks = Tune.i("dodge_ticks") }
+                if ((mode == 2 || mode == 3) && p.onGround) Movement.singleJump(120)
+                event("dodge rod")
+                break
+            }
+        }
+
+        // ---- HUD text
+        val r = Tactics.recorded
+        if (r[0] >= 0 || r[4] >= 0) {
+            val parts = ArrayList<String>()
+            if (r[0] >= 0) parts.add(MOVES[r[0]])
+            if (r[1] >= 0) parts.add(HITS[r[1]])
+            if (r[2] > 0) parts.add(JUMPS[r[2]])
+            if (r[3] == 1) parts.add("hold fire")
+            if (r[4] >= 0) parts.add(ITEMS[r[4]])
+            hudLine = parts.joinToString(", ") + if (Tactics.recordedExplore == 1) " (trying)" else ""
+        }
+    }
+
+    /** -1 = strafe left, 1 = right, 0 = no dodge right now (Classic adds it to its strafe choice). */
+    fun dodge(): Int = dodgeDir
+}

@@ -203,7 +203,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val clip = DuckDueller.config?.clipStyle == true && itemChoice != 2
             val T = best.spaghetcodes.duckdueller.learn.Tune
             val clipRod = clip && distance in T.p("rod_close_min")..8.5 && System.currentTimeMillis() >= nextClipRodAt &&
-                mc.thePlayer.hurtTime < T.i("rod_hurt_max")
+                mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && distance > 2.5 || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
@@ -284,6 +284,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     -1 -> { clear = false; randomStrafe = false; movePriority[0] += 10 }
                     1 -> { clear = false; randomStrafe = false; movePriority[1] += 10 }
                 }
+            }
+
+            // their rod flying at us: step out of its line (Extras, tuned)
+            when (best.spaghetcodes.duckdueller.learn.Extras.dodge()) {
+                -1 -> { clear = false; randomStrafe = false; movePriority[0] += 12 }
+                1 -> { clear = false; randomStrafe = false; movePriority[1] += 12 }
             }
 
             handle(clear, randomStrafe, movePriority)

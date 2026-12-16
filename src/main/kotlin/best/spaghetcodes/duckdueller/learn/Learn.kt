@@ -711,6 +711,7 @@ object Learn {
             matchModel = tag()
             hitsLanded = 0; hitsTaken = 0
             OppMemory.reset()
+            Extras.reset()
         }
         wasPlaying = playing
         if (playing) {
@@ -718,7 +719,7 @@ object Learn {
             moveTick()
             pendingRow?.let { record(it.first, it.second, it.third) }
             val o = opponent()
-            if (o != null && modeIndex() == 0 && DuckDueller.bot?.toggled() == true) Tune.firstHit(mc.thePlayer, o, selfHist, oppHist)
+            if (o != null && modeIndex() == 0 && DuckDueller.bot?.toggled() == true) { Tune.firstHit(mc.thePlayer, o, selfHist, oppHist); Extras.tick(mc.thePlayer, o) }
             pendingRow = null
         } else {
             Tactics.stop()

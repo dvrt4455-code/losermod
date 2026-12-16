@@ -87,6 +87,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Tactics HUD",
+        description = "Show on screen what the bot just decided (move, W-tap, rod...) and its extras (rush, dodge, combo escape).",
+        category = "General",
+    )
+    var showTacticsHud = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Clip Style",
         description = "Play like your clips (Classic): rod about twice a second, flick rod -> sword in ~0.2s, rod in the middle of sword trades too, and turn the camera smoothly instead of snapping.",
         category = "Combat",

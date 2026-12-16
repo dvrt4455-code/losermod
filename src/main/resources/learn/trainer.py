@@ -741,6 +741,12 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_close_min": (1.8, 1.8, 3.4, 0.4),  # closest distance it still rods at
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
     "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
+    "rodhit_rush": (1, 0, 1, 1),            # sprint straight in when our rod hooks them
+    "rodhit_delay": (0, 0, 3, 1),           # ticks to wait before the rush
+    "rod_dodge": (1, 0, 3, 1),              # their hook coming: 0 nothing, 1 strafe, 2 jump, 3 both
+    "dodge_ticks": (5, 3, 9, 2),            # how long the dodge strafe lasts
+    "escape_hits": (3, 2, 6, 1),            # rod to break their combo after this many hits in a row (6 = never)
+    "cps": (13, 11.5, 15, 0.5),             # clicking speed centre (Clip Style), a bit above the clips' 9-13
 }
 
 

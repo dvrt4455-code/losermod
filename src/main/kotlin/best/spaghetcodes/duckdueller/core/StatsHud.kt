@@ -60,5 +60,12 @@ object StatsHud {
         val w = EnumChatFormatting.WHITE
         mc.fontRendererObj.drawStringWithShadow("${w}Session: ${g}${Session.wins}W ${r}${Session.losses}L", 4f, 4f, 0xFFFFFF)
         mc.fontRendererObj.drawStringWithShadow("${w}All time: ${g}${totalWins}W ${r}${totalLosses}L", 4f, 14f, 0xFFFFFF)
+        if (DuckDueller.config?.showTacticsHud != false && best.spaghetcodes.duckdueller.bot.StateManager.state == best.spaghetcodes.duckdueller.bot.StateManager.States.PLAYING) {
+            val x = best.spaghetcodes.duckdueller.learn.Extras
+            val y = EnumChatFormatting.YELLOW
+            val a = EnumChatFormatting.AQUA
+            if (x.hudLine.isNotEmpty()) mc.fontRendererObj.drawStringWithShadow("${w}Tactics: ${a}${x.hudLine}", 4f, 24f, 0xFFFFFF)
+            if (System.currentTimeMillis() < x.hudEventUntil) mc.fontRendererObj.drawStringWithShadow("${y}${x.hudEvent}", 4f, 34f, 0xFFFFFF)
+        }
     }
 }

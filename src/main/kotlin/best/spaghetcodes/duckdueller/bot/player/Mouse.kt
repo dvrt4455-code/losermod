@@ -68,6 +68,7 @@ object Mouse {
         val dt = (now - lastFrameNs) / 1_000_000_000.0f
         lastFrameNs = now
         val p = DuckDueller.mc.thePlayer ?: return
+        if (clipClicking() && DuckDueller.mc.theWorld != null) clipClick()
         if (pendingYaw == 0f && pendingPitch == 0f) return
         if (dt <= 0f || dt > 0.1f) return
         val f = (dt / 0.035f).coerceIn(0f, 1f)
@@ -81,7 +82,6 @@ object Mouse {
         if (abs(pendingPitch) < 0.01f) pendingPitch = 0f
     }
 
-    /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
     /**
      * Lead for the rod: where they'll be when the hook gets there. Counts the hook's flight (~1.4 blocks a tick) plus
      * our ping (the server throws the hook ~ping/2 late, and what we see of them is ~ping/2 old). Sideways only;
@@ -102,6 +102,7 @@ object Mouse {
         return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-25f, 25f)
     }
 
+    /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
     private fun rodStep(rotations: FloatArray, maxRotH: Float, maxRotV: Float, lookRand: Double) {
         val player = DuckDueller.mc.thePlayer
         if (player.ticksExisted == rodLastTick) return
@@ -207,7 +208,43 @@ object Mouse {
     /** Hit selecting (learned tactics): don't attack for now - let them swing first. */
     @Volatile var holdFire = false
 
+    // ---- Clip Style clicking: timed to the frame (not the 50ms game tick, which rounds CPS down), with a human
+    // rhythm: a centre CPS the trainer tunes (default 13, a bit above the clips), a pace that drifts during the
+    // fight, spread on every gap, the odd double click and the odd short pause.
+    private var nextClickAt = 0L
+    private var pace = 1.0
+    private var paceUntil = 0L
+    private val rnd = java.util.Random()
+
+    private fun clickGap(now: Long): Long {
+        if (now >= paceUntil) { pace = 1.0 + rnd.nextGaussian() * 0.07; paceUntil = now + 600 + rnd.nextInt(900) }
+        val cps = (best.spaghetcodes.duckdueller.learn.Tune.p("cps") * pace).coerceIn(8.0, 18.0)
+        var ms = 1000.0 / cps * (1.0 + rnd.nextGaussian() * 0.16)
+        val r = rnd.nextDouble()
+        if (r < 0.05) ms = 25.0 + rnd.nextInt(30)          // double click
+        else if (r < 0.08) ms += 60.0 + rnd.nextInt(80)    // tiny hesitation
+        return ms.coerceIn(22.0, 240.0).toLong()
+    }
+
+    private fun clipClick() {
+        val now = System.currentTimeMillis()
+        if (DuckDueller.bot?.toggled() != true || !leftAC || holdFire || DuckDueller.mc.thePlayer?.isUsingItem != false) {
+            nextClickAt = 0L
+            return
+        }
+        if (nextClickAt == 0L || now - nextClickAt > 300) nextClickAt = now + rnd.nextInt(40)
+        if (now >= nextClickAt) {
+            leftClick()
+            lastLeftClick = now
+            nextClickAt += clickGap(now)
+            if (nextClickAt < now) nextClickAt = now + clickGap(now)
+        }
+    }
+
+    private fun clipClicking() = DuckDueller.config?.clipStyle == true && DuckDueller.config?.autoClicker != false
+
     private fun leftACFunc() {
+        if (clipClicking()) { clipClick(); return }
         if (DuckDueller.bot?.toggled() == true && leftAC && !holdFire) {
             if (!DuckDueller.mc.thePlayer.isUsingItem) {
                 val minCPS = DuckDueller.config?.minCPS ?: 10

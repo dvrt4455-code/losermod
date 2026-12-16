@@ -20,7 +20,12 @@ object Tune {
         "rod_gap_far" to 360.0, "rod_gap_close" to 520.0, "rod_hold" to 70.0, "rod_back" to 70.0,
         "rod_close_min" to 1.8, "rod_hurt_max" to 6.0,
         // share of the hook-flight + ping lead the rod aim uses
-        "rod_lead" to 0.8
+        "rod_lead" to 0.8,
+        // Extras: rush in after our rod hooks them (on/off, ticks to wait), dodge their rods (0 off, 1 strafe, 2 jump,
+        // 3 both; how long), break their combo with a rod after this many hits in a row (6 = never)
+        "rodhit_rush" to 1.0, "rodhit_delay" to 0.0, "rod_dodge" to 1.0, "dodge_ticks" to 5.0, "escape_hits" to 3.0,
+        // clicking (Clip Style): centre CPS, a bit above the clips' 9-13
+        "cps" to 13.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)
