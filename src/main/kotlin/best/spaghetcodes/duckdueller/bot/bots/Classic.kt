@@ -61,6 +61,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     private var nextBowAt = 0L
     private var nextClipRodAt = 0L
     private var backingOff = false
+    private var openerSeen = 0L
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -249,6 +250,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 (T.i("rw_rodded_back") == 1 && rodded))
             val jumper = best.spaghetcodes.duckdueller.learn.Extras.airShare > 0.3
             val waitForJump = jumper && op.onGround && distance < 7f && T.i("rod_jump_wait") == 1
+            // a new opener: look for the rod straight away instead of waiting out the last rod's gap
+            if (plan.openerAt != openerSeen) { openerSeen = plan.openerAt; nextClipRodAt = 0L }
             val rhythm = plan.rhythmRods(op.health)
             val clipRod = clip && plan.rodAllowed() && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()

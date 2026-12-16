@@ -748,7 +748,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
     "opener_hold": (6.5, 5.0, 8.0, 0.5),    # opener: hold this distance instead of walking in
     "opener_rods": (3, 1, 5, 1),            # missed opener rods before it stops rodding and waits for an opening
-    "opener_ms": (2500, 1200, 4000, 400),   # how long it waits before rodding again
+    "opener_ms": (1500, 800, 3000, 300),   # how long it waits before rodding again
     "low_hp": (6, 4, 10, 1),                # they're this low: that's an opening, and press
     "def_gap": (1, 0, 1, 1),                # gapple when low and backed out (if the kit has them)
     "gap_hp": (10, 6, 14, 2),               # health to gapple at

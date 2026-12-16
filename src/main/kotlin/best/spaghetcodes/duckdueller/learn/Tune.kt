@@ -24,7 +24,7 @@ object Tune {
         "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
         // fight cycle (Plan): opener holding distance, rods before going in, opener time limit, entry jump crit,
         // how many ticks ahead the crit jump starts, hits taken in a row before resetting
-        "opener_hold" to 6.5, "opener_rods" to 3.0, "opener_ms" to 2500.0, "crit_entry" to 1.0, "crit_lead" to 7.0,
+        "opener_hold" to 6.5, "opener_rods" to 3.0, "opener_ms" to 1500.0, "crit_entry" to 1.0, "crit_lead" to 7.0,
         "reset_hits" to 3.0, "low_hp" to 6.0, "def_gap" to 1.0, "gap_hp" to 10.0,
         // share of the hook-flight + ping lead the rod aim uses
         "rod_lead" to 0.8,

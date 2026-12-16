@@ -30,6 +30,9 @@ object Plan {
     private var critJumpAt = -1                        // tick of our entry jump (-1 = none)
     private var tickNo = 0
     private var dealt = 0                              // hits we landed in a row
+    private var sinceOurHit = 99                       // ticks since we last hit them
+    /** when the current opener started (Classic lets the first rod go straight away) */
+    @Volatile var openerAt = 0L; private set
     private var holdSince = -1                         // tick the opener stopped rodding (-1 = still rodding)
     @Volatile var eatingUntil = 0L; private set
     private var lastGap = 0L
@@ -45,7 +48,7 @@ object Plan {
     private fun go(p: Phase, why: String) {
         if (phase == p) return
         phase = p; since = 0; farTicks = 0
-        if (p == Phase.OPENER) { rods = 0; holdSince = -1 }
+        if (p == Phase.OPENER) { rods = 0; holdSince = -1; openerAt = System.currentTimeMillis() }
         if (p != Phase.ENTRY) endCrit()
         Extras.note("${p.name.lowercase()}: $why")
     }
@@ -81,7 +84,8 @@ object Plan {
         tickNo++
         since++
         if (opp.isSwingInProgress && opp.swingProgressInt <= 1) oppSwingAgo = 0 else oppSwingAgo++
-        if (oppHit) { taken = 0; dealt++ }
+        sinceOurHit++
+        if (oppHit) { taken = 0; dealt++; sinceOurHit = 0 }
         if (selfHit) { taken++; dealt = 0 }
 
         val ux = (opp.posX - p.posX) / dist.coerceAtLeast(0.1); val uz = (opp.posZ - p.posZ) / dist.coerceAtLeast(0.1)
@@ -133,15 +137,19 @@ object Plan {
             }
             Phase.FIGHT -> {
                 val need = if (mode == "press") Tune.i("reset_hits") + 1 else Tune.i("reset_hits")
-                farTicks = if (dist > 5.0) farTicks + 1 else 0
+                // the exchange is over the moment we come apart - unless it's our own hit sending them off (that's
+                // our combo: keep chasing). Then straight into the next opener, no waiting.
+                val ourCombo = sinceOurHit < 12
+                farTicks = if (dist > 4.5 || (dist > 3.8 && closing < -0.12)) farTicks + 1 else 0
                 when {
                     taken >= need.coerceAtLeast(1) && dist < 5.0 -> go(Phase.RESET, "losing the trade")
-                    farTicks > 8 -> go(Phase.OPENER, "separated")
+                    farTicks >= 2 && !ourCombo -> go(Phase.OPENER, "separated")
+                    farTicks >= 2 && dist > 6.5 -> go(Phase.OPENER, "combo dropped")
                 }
             }
             Phase.RESET -> when {
                 oppHit -> go(Phase.FIGHT, "hit them")
-                dist >= 5.0 -> go(Phase.OPENER, "reset done")
+                dist >= 4.0 -> go(Phase.OPENER, "reset done")
                 since > 30 -> go(Phase.FIGHT, "can't get out")
             }
         }
