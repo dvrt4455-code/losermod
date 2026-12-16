@@ -17,8 +17,8 @@ object Tune {
         "first_hit" to 1.0, "first_hit_gap" to 10.0, "first_hit_sprint" to 1.0,
         // Clip Style rod rhythm (ms gaps between rods, how long the rod is held, how close it still rods, and
         // whether it rods while being hit: rods only when its own hurt time is below rod_hurt_max)
-        "rod_gap_far" to 360.0, "rod_gap_close" to 520.0, "rod_hold" to 70.0, "rod_back" to 70.0,
-        "rod_close_min" to 2.5, "rod_hurt_max" to 6.0,
+        "rod_gap_far" to 520.0, "rod_gap_close" to 750.0, "rod_hold" to 70.0, "rod_back" to 70.0,
+        "rod_close_min" to 4.0, "rod_hurt_max" to 6.0,
         // share of the hook-flight + ping lead the rod aim uses
         "rod_lead" to 0.8,
         // Extras: rush in after our rod hooks them (on/off, ticks to wait), dodge their rods (0 off, 1 strafe, 2 jump,

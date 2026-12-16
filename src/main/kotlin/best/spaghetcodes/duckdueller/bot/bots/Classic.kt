@@ -202,13 +202,24 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // Clip Style: rod on a steady rhythm (~2 a second in the clips), at range and between sword trades
             val clip = DuckDueller.config?.clipStyle == true && itemChoice != 2
             val T = best.spaghetcodes.duckdueller.learn.Tune
-            val clipRod = clip && distance in T.p("rod_close_min")..8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+            // never pull the rod when they'd be in sword range before it's back on the sword: the rod round trip is
+            // ~6-7 ticks, so they must be at least 3 blocks + that many ticks of closing away (the logs showed nearly
+            // half the hits taken were while holding the rod, from rods at 3-4.5 blocks)
+            val op = opponent()!!
+            val ux = (op.posX - mc.thePlayer.posX) / distance.coerceAtLeast(0.1f)
+            val uz = (op.posZ - mc.thePlayer.posZ) / distance.coerceAtLeast(0.1f)
+            val closing = -(((op.posX - op.lastTickPosX) - (mc.thePlayer.posX - mc.thePlayer.lastTickPosX)) * ux +
+                ((op.posZ - op.lastTickPosZ) - (mc.thePlayer.posZ - mc.thePlayer.lastTickPosZ)) * uz)
+            val rodSafe = distance >= maxOf(T.p("rod_close_min"), 3.3 + closing.coerceAtLeast(0.0) * 6.5)
+            // ...and not while our combo is going up close (keep hitting instead)
+            val comboGoing = combo >= 1 && distance < 5f
+            val clipRod = clip && rodSafe && !comboGoing && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
-            if ((rodNow && distance > 2.5 || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+            if ((rodNow && rodSafe && !comboGoing || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + if (distance > 4) T.jit("rod_gap_far", 0.25) else T.jit("rod_gap_close", 0.25)
+                    nextClipRodAt = System.currentTimeMillis() + if (distance > 5) maxOf(300, T.jit("rod_gap_far", 0.25)) else maxOf(400, T.jit("rod_gap_close", 0.25))
                 }
             }
 

@@ -736,11 +736,11 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "first_hit_gap": (10, 4, 20, 3),     # ticks without hits that count as a fresh approach
     "first_hit_sprint": (1, 0, 1, 1),    # be sprinting when they come into reach (more knockback on the first hit)
     # Clip Style rod rhythm, kept inside what the user's clips show (about 1.5-3 rods a second, rod up 0.1-0.3 s)
-    "rod_gap_far": (360, 200, 600, 40),     # ms between rods at range
-    "rod_gap_close": (520, 280, 1000, 80),  # ms between rods in close sword trades
+    "rod_gap_far": (520, 300, 900, 60),     # ms between rods at range
+    "rod_gap_close": (750, 400, 1400, 100),  # ms between rods in close sword trades
     "rod_hold": (70, 40, 130, 15),          # ms the cast click is held
     "rod_back": (70, 30, 170, 20),          # ms after the cast before swapping back to the sword
-    "rod_close_min": (2.5, 2.1, 3.3, 0.4),  # closest distance it still rods at
+    "rod_close_min": (4.0, 3.3, 5.5, 0.3),  # closest distance it still rods at
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
     "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
     "rodhit_rush": (1, 0, 1, 1),            # sprint straight in when our rod hooks them
@@ -765,7 +765,8 @@ def tune_params(name):
         with open(os.path.join(MODELS, name + ".json")) as fh:
             saved = json.load(fh)["params"]
         # older timing sets lack newer settings: fill them with the defaults
-        return {k: saved.get(k, v[0]) for k, v in TUNE_SPACE.items()}
+        # (and values saved before a range changed are pulled back inside the current range)
+        return {k: min(v[2], max(v[1], saved.get(k, v[0]))) for k, v in TUNE_SPACE.items()}
     except (OSError, ValueError, KeyError):
         return {k: v[0] for k, v in TUNE_SPACE.items()}
 
