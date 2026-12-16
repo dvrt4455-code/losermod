@@ -263,13 +263,15 @@ object Learn {
     private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double, val params: Map<String, Double>? = null)
 
     private val parts = HashMap<String, Part?>() // loaded files by name (null = failed)
-    private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none")
+    private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none", "tune" to "none")
     private var testNames: Map<String, String>? = null
     private var useNames = keptNames
     private var aim: Part? = null
     private var move: Part? = null
     private var rod: Part? = null
     private var tac: Part? = null
+    private var tune: Part? = null
+    private var priorName = "none"
     private var tacName = "none"
     private var exploreShare = 0.0
     private var activeMtime = -1L
@@ -277,14 +279,14 @@ object Learn {
     private val rng = Random()
 
     /** "a:aim-v3|m:none|r:none": which parts this match really uses (a part that failed to load counts as none). */
-    fun tag() = "a:${aim?.name ?: "none"}|m:${move?.name ?: "none"}|r:${rod?.name ?: "none"}|t:${tacName}"
+    fun tag() = "a:${aim?.name ?: "none"}|m:${move?.name ?: "none"}|r:${rod?.name ?: "none"}|t:${tacName}|u:${tune?.name ?: "none"}"
 
     private fun arr(j: com.google.gson.JsonArray) = DoubleArray(j.size()) { j[it].asDouble }
 
     private fun names(o: JsonObject?): Map<String, String>? {
         if (o == null) return null
         fun n(k: String) = o.get(k)?.takeIf { it.isJsonPrimitive }?.asString ?: "none"
-        return mapOf("aim" to n("aim"), "move" to n("move"), "rod" to n("rod"), "tac" to n("tac"))
+        return mapOf("aim" to n("aim"), "move" to n("move"), "rod" to n("rod"), "tac" to n("tac"), "tune" to n("tune"))
     }
 
     /** Re-reads active.json when it changed (checked every few seconds). */
@@ -299,6 +301,7 @@ object Learn {
             val j = JsonParser().parse(f.readText()).asJsonObject
             keptNames = names(j) ?: keptNames
             testNames = j.get("test")?.takeIf { it.isJsonObject }?.asJsonObject?.let { names(it) }
+            priorName = j.get("prior")?.takeIf { it.isJsonPrimitive }?.asString ?: "none"
             controlShare = j.get("control")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
             exploreShare = j.get("explore")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
             if (recFile == null) chooseSet(false) // between matches: switch now; during a match: at the next one
@@ -308,7 +311,7 @@ object Learn {
     }
 
     private var controlShare = 0.0
-    private val NONE = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none")
+    private val NONE = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none", "tune" to "none")
 
     /**
      * For each match: plain hand-written play (a fixed share, the yardstick everything is compared with), the kept
@@ -332,8 +335,14 @@ object Learn {
         // explore matches use the kept tactics too (trying things where its networks disagree)
         tac = load(useNames["tac"] ?: "none", "tac")
         tacName = if (explore) "explore" else (tac?.name ?: "none")
-        val tn = tac?.nets?.entries?.sortedBy { it.key }?.map { e -> { x: DoubleArray -> e.value.run(x) } } ?: emptyList()
+        val tn = tac?.nets?.entries?.filter { it.key.startsWith("n") }?.sortedBy { it.key }
+            ?.map { e -> { x: DoubleArray -> e.value.run(x) } } ?: emptyList()
         Tactics.use(tn, explore)
+        // what players who beat the bot did: guides which options the tactics try
+        val pn = load(priorName, "prior")?.nets?.get("prior")
+        Tactics.usePrior(if (pn != null) { x: DoubleArray -> pn.run(x) } else null)
+        tune = load(useNames["tune"] ?: "none", "tune")
+        Tune.set(tune?.params)
     }
 
     private fun load(name: String, kind: String): Part? {
@@ -341,6 +350,12 @@ object Learn {
         if (parts.containsKey(name)) return parts[name]
         val p = try {
             val j = JsonParser().parse(File(dir, "models/$name.json").readText()).asJsonObject
+            if (j.get("kind")?.asString == "tune") {
+                val pm = LinkedHashMap<String, Double>()
+                for ((k, v) in j.getAsJsonObject("params").entrySet()) pm[k] = v.asDouble
+                parts[name] = Part(name, emptyMap(), 1.0, pm)
+                return parts[name]
+            }
             val nets = HashMap<String, Net>()
             for ((k, nj) in j.getAsJsonObject("nets").entrySet()) {
                 val o = nj.asJsonObject
@@ -702,6 +717,8 @@ object Learn {
             capture()
             moveTick()
             pendingRow?.let { record(it.first, it.second, it.third) }
+            val o = opponent()
+            if (o != null && modeIndex() == 0 && DuckDueller.bot?.toggled() == true) Tune.firstHit(mc.thePlayer, o, selfHist, oppHist)
             pendingRow = null
         } else {
             Tactics.stop()

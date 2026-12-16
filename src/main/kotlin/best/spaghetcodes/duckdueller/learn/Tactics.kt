@@ -40,6 +40,8 @@ object Tactics {
     private var itemDecisionTick = -100
     private var itemControlled = false
     private var resetFwdOff = 0
+    private var resetDelay = 0
+    private var jumpResetIn = -1
     private var resetBack = 0
     private var jumpTicks = 0
     private var engaged = false
@@ -48,6 +50,23 @@ object Tactics {
 
     private var nets: List<(DoubleArray) -> DoubleArray> = emptyList()
     private var exploreMode = false
+
+    private var prior: ((DoubleArray) -> DoubleArray)? = null
+
+    /** What players who beat the bot did here (option scores): tries are drawn from it instead of at random. */
+    fun usePrior(p: ((DoubleArray) -> DoubleArray)?) { prior = p }
+
+    private fun tryOption(pq: DoubleArray?, off: Int, n: Int, allowed: (Int) -> Boolean): Int {
+        if (pq == null) return rng.nextInt(n)
+        var m = Double.NEGATIVE_INFINITY
+        for (i in 0 until n) if (allowed(i)) m = maxOf(m, pq[off + i])
+        val w = DoubleArray(n) { if (allowed(it)) Math.exp(pq[off + it] - m) else 0.0 }
+        // mostly what winners do, sometimes anything (so nothing is never tried)
+        if (rng.nextDouble() < 0.25) return rng.nextInt(n)
+        var r = rng.nextDouble() * w.sum()
+        for (i in 0 until n) { r -= w[i]; if (r <= 0) return i }
+        return n - 1
+    }
 
     /** The learned networks (empty = none), and whether this is an explore match. */
     fun use(q: List<(DoubleArray) -> DoubleArray>, explore: Boolean) {
@@ -137,6 +156,7 @@ object Tactics {
     /** melee: within 8 (all heads); else only the item head. botRod: the bot's own rod rule (the usual style). */
     private fun decide(f: DoubleArray, melee: Boolean, botRod: Boolean, dist: Double, hookOut: Boolean) {
         val q = qOf(f)
+        val pq = prior?.invoke(f)
         val epsilon = when { nets.isEmpty() -> 0.3; exploreMode -> 0.1; else -> 0.03 }
         var off = 0
         var explored = 0
@@ -158,7 +178,7 @@ object Tactics {
             var a = greedy
             if (hd == 0 && stickyLeft > 0) { a = stickyMove; stickyLeft--; explored = 1 }
             else if (rng.nextDouble() < epsilon) {
-                val r = rng.nextInt(n)
+                val r = tryOption(pq, off, n, allowed)
                 if (allowed(r)) {
                     a = r
                     if (a != greedy) {
@@ -202,12 +222,13 @@ object Tactics {
         val landed = opp[0].hurt > opp[1].hurt
         val taken = self[0].hurt > self[1].hurt
         if (landed) when (action[1]) {
-            1 -> resetFwdOff = 2                                   // W-tap
-            2 -> { resetBack = 2; resetFwdOff = 2 }                // S-tap
-            3 -> if (self[0].item == 1) Mouse.rClick(60 + rng.nextInt(51)) // block-hit
-            4 -> resetFwdOff = 5                                   // long W-tap
+            1 -> { resetDelay = Tune.i("wtap_delay"); resetFwdOff = Tune.i("wtap_ticks") }            // W-tap
+            2 -> { resetDelay = 0; resetBack = Tune.i("stap_ticks"); resetFwdOff = Tune.i("stap_ticks") } // S-tap
+            3 -> if (self[0].item == 1) Mouse.rClick(Tune.i("blockhit_ms") - 20 + rng.nextInt(41))   // block-hit
+            4 -> { resetDelay = 0; resetFwdOff = Tune.i("longwtap_ticks") }                           // long W-tap
         }
-        if (taken && action[2] == 2 && p.onGround) jumpTicks = 2   // jump-reset
+        if (taken && action[2] == 2) jumpResetIn = Tune.i("jumpreset_delay")                             // jump-reset
+        if (jumpResetIn >= 0) { if (jumpResetIn == 0 && p.onGround) jumpTicks = 2; jumpResetIn-- }
 
         var fwd = false; var back = false; var left = false; var right = false
         when (action[0]) {
@@ -216,9 +237,10 @@ object Tactics {
             3 -> { fwd = true; right = true }
             4 -> left = true
             5 -> right = true
-            6 -> { back = true; left = (now / 15) % 2 == 0; right = !left }
+            6 -> { back = true; left = (now / maxOf(Tune.i("back_strafe_switch"), 1)) % 2 == 0; right = !left }
         }
-        if (resetFwdOff > 0) { fwd = false; resetFwdOff-- }
+        if (resetDelay > 0) resetDelay--
+        else if (resetFwdOff > 0) { fwd = false; resetFwdOff-- }
         if (resetBack > 0) { back = true; resetBack-- }
         var jump = jumpTicks > 0
         if (jumpTicks > 0) jumpTicks--
@@ -237,7 +259,7 @@ object Tactics {
         if (engaged) {
             engaged = false
             Mouse.holdFire = false
-            resetFwdOff = 0; resetBack = 0; jumpTicks = 0
+            resetFwdOff = 0; resetBack = 0; jumpTicks = 0; resetDelay = 0; jumpResetIn = -1
             if (Movement.learnedControl) Movement.learnedControl = false
         }
         return false

@@ -1,0 +1,51 @@
+package best.spaghetcodes.duckdueller.learn
+
+import best.spaghetcodes.duckdueller.DuckDueller
+import best.spaghetcodes.duckdueller.bot.player.Mouse
+import best.spaghetcodes.duckdueller.bot.player.Movement
+import net.minecraft.entity.player.EntityPlayer
+
+/**
+ * Fine timing of the techniques, tuned by the trainer (it tries small changes and keeps only clear wins), plus
+ * first-hit timing: swing the very tick a fresh approach brings them into reach, sprinting for the extra knockback.
+ * Names and defaults must match TUNE_SPACE in trainer.py.
+ */
+object Tune {
+    val DEFAULTS = mapOf(
+        "wtap_ticks" to 2.0, "wtap_delay" to 0.0, "stap_ticks" to 2.0, "longwtap_ticks" to 5.0,
+        "blockhit_ms" to 85.0, "jumpreset_delay" to 0.0, "back_strafe_switch" to 15.0,
+        "first_hit" to 1.0, "first_hit_gap" to 10.0, "first_hit_sprint" to 1.0
+    )
+    private var params: Map<String, Double>? = null
+
+    fun set(p: Map<String, Double>?) { params = p }
+    fun active() = params != null
+    fun p(k: String): Double = params?.get(k) ?: DEFAULTS[k] ?: 0.0
+    fun i(k: String): Int = Math.round(p(k)).toInt()
+
+    // ---- first-hit timing
+    private var wasOnTarget = false
+
+    /** Every tick of a classic match (with a tuned timing set in use). */
+    fun firstHit(p: EntityPlayer, opp: EntityPlayer, self: List<Learn.Snap>, them: List<Learn.Snap>) {
+        if (!active() || i("first_hit") == 0 || self.size < 2 || them.size < 2) { wasOnTarget = false; return }
+        if (Mouse.holdFire || Mouse.isUsingProjectile() || Mouse.isUsingPotion() || p.isUsingItem) { wasOnTarget = false; return }
+        // a fresh approach: nobody has been hit for a while
+        val gap = i("first_hit_gap")
+        var fresh = true
+        for (k in 0 until minOf(gap, minOf(self.size, them.size) - 1)) {
+            if (self[k].hurt > self[k + 1].hurt || them[k].hurt > them[k + 1].hurt) { fresh = false; break }
+        }
+        val mo = DuckDueller.mc.objectMouseOver
+        val onTarget = mo?.entityHit === opp
+        if (fresh) {
+            val dx = them[0].x - self[0].x; val dz = them[0].z - self[0].z
+            val d = Math.sqrt(dx * dx + dz * dz)
+            // run in sprinting: the first hit then knocks them further (and they can't answer at once)
+            if (i("first_hit_sprint") == 1 && d in 3.0..7.0 && !Movement.learnedControl && p.onGround) Movement.startSprinting()
+            // the crosshair just reached them inside reach: swing now, not whenever the clicker comes round
+            if (onTarget && !wasOnTarget) Mouse.leftClick()
+        }
+        wasOnTarget = onTarget
+    }
+}

@@ -17,6 +17,17 @@ plays that pay off later). Three networks learn side by side; where they disagre
 it tries things exactly there. In "explore" matches (settings.json "explore_share", 30% by default) it plays its usual style but tries other
 options now and then - that's what it learns from; those matches never count for or against a model.
 
+FIRST HIT + FINE TIMING (classic): the bot swings the very tick a fresh approach brings the opponent into reach, and
+runs in sprinting. The exact timings of the techniques (how long a W-tap lets go of W, how soon after the hit, S-tap
+length, block-hit length, jump-reset delay, strafe switching while backing off, first-hit settings) are tuned by
+trying: every other test is a small timing change, kept only on a clear win.
+
+WHAT WINNERS DO: from the players who beat the bot, the trainer reads which options they took in each situation
+(pushing, strafing, backing off, W-/S-tapping, block-hitting, jump-resetting, holding fire, rodding). The tactics try
+those first when exploring, so they find what works much faster.
+
+Choices are also credited a little for how the whole match ended, not just the next 1.5 s.
+
 It also learns aim from players who BEAT it (settings.json "learn_from": "winners"; "all" = everyone).
 
 Every 40 matches it trains the next part (tactics, then aim, in turn) on everything recorded so far. Each match the bot

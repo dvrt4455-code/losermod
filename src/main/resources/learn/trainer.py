@@ -55,8 +55,8 @@ JUDGE_VERSION = 2
 MIN_ROWS = 8000               # usable ticks needed to train aim / move
 MIN_CASTS = 40                # rod casts needed to learn when to rod
 MIN_HIT_CASTS = 60            # rod casts that hooked, needed to learn rod aim
-PARTS = ["aim", "move", "rod", "tac"]
-TRAIN_PARTS = ["tac", "aim"]  # trained in turn (move / rod nets are superseded by the tactics)
+PARTS = ["aim", "move", "rod", "tac", "tune"]
+TRAIN_PARTS = ["tac", "tune", "aim", "tune"]  # in turn (move / rod nets are superseded by the tactics)
 HIST = 41                     # ticks of history the features look at (2 s)
 N_FEATURES = 37
 MODES = ["Classic", "OP", "Combo", "Boxing", "Sumo"]
@@ -466,6 +466,7 @@ MIN_DECISIONS = 10000
 GAMMA = 0.93
 HORIZON = 30
 LOOKAHEAD = 0.5          # weight of the position a choice leads to (learned value 1.5 s later)
+FIGHT_CREDIT = 0.6       # weight of the match result (fading over ~20 s back from the end)
 ENSEMBLE = 3             # networks per model: where they disagree, the bot is unsure (and explores there)
 
 
@@ -586,6 +587,9 @@ def build_tac(matches):
         taken = np.r_[0, np.diff(cols["b_hurt"]) > 0].astype(float)
         g = GAMMA ** np.arange(HORIZON)
         r = np.array([(g * (landed[i + 1:i + 1 + HORIZON] - taken[i + 1:i + 1 + HORIZON])).sum() for i in dec])
+        # and the whole fight: a choice shares a little in how the match ended, more the closer to the end it was
+        outcome = {"bot": 1.0, "human": -1.0}.get(result, 0.0)
+        r = r + FIGHT_CREDIT * outcome * np.exp(-(n - dec) / 400.0)
         # the decision about 1.5 s later in the same stretch (for the look-ahead), as an index into this match's rows
         nxt = np.full(len(dec), -1)
         j = 0
@@ -715,6 +719,198 @@ def train_tac(matches, version):
     return model, None
 
 
+# ---------------------------------------------------------------- fine timing (tuned by trying)
+# The exact timing of the techniques: the trainer tries small changes and keeps only clear wins. Keep the names and
+# defaults identical to Tune.kt.
+TUNE_SPACE = {  # name: (default, low, high, step)
+    "wtap_ticks": (2, 1, 4, 1),          # how long W is let go for a W-tap
+    "wtap_delay": (0, 0, 2, 1),          # ticks after the hit lands before the W-tap
+    "stap_ticks": (2, 1, 4, 1),
+    "longwtap_ticks": (5, 3, 8, 1),
+    "blockhit_ms": (85, 40, 160, 20),
+    "jumpreset_delay": (0, 0, 2, 1),     # ticks after getting hit before the jump-reset
+    "back_strafe_switch": (15, 8, 25, 3),
+    "first_hit": (1, 0, 1, 1),           # swing the very tick they come into reach (first-hit timing)
+    "first_hit_gap": (10, 4, 20, 3),     # ticks without hits that count as a fresh approach
+    "first_hit_sprint": (1, 0, 1, 1),    # be sprinting when they come into reach (more knockback on the first hit)
+}
+
+
+def tune_params(name):
+    if name == "none":
+        return {k: v[0] for k, v in TUNE_SPACE.items()}
+    try:
+        with open(os.path.join(MODELS, name + ".json")) as fh:
+            return json.load(fh)["params"]
+    except (OSError, ValueError, KeyError):
+        return {k: v[0] for k, v in TUNE_SPACE.items()}
+
+
+def propose_tune(st):
+    """The next timing change to try: the defaults first, then small changes to what's kept (a change that was kept
+    before is likely to pay again in the same direction)."""
+    kept = tune_params(st["kept"]["tune"])
+    tried = set(st.setdefault("tune_tried", []))
+    rs = random.Random(st["next_version"])
+    for _ in range(200):
+        p = dict(kept)
+        changed = {}
+        if st["kept"]["tune"] != "none":
+            last = st.get("tune_last_good")
+            keys = [last["key"]] if last and rs.random() < 0.4 else rs.sample(list(TUNE_SPACE), rs.choice([1, 1, 2]))
+            for k in keys:
+                d, lo, hi, stp = TUNE_SPACE[k]
+                direction = (last["dir"] if last and last["key"] == k else rs.choice([-1, 1]))
+                p[k] = min(hi, max(lo, p[k] + direction * stp))
+                if p[k] != kept[k]:
+                    changed[k] = (kept[k], p[k])
+            if not changed:
+                continue
+        sig = json.dumps(p, sort_keys=True)
+        if sig in tried and st["kept"]["tune"] != "none":
+            continue
+        st["tune_tried"].append(sig)
+        return p, changed
+    return None, {}
+
+
+# ---------------------------------------------------------------- what winners do (guides the tactics' tries)
+def human_decisions(cols, delay):
+    """The tactics options the human (h_*) took, read from their movement, every 3 ticks within 8 blocks: a guide
+    for which options to try. -1 where it can't be told."""
+    n = len(cols["tick"])
+    seg = cols["_seg"]
+    idx = np.arange(0, n - 4, 3)
+    idx = idx[(seg[idx + 4] == seg[idx]) & (idx - delay >= seg[idx])]
+    dist = np.sqrt((cols["h_x"] - cols["b_x"]) ** 2 + (cols["h_z"] - cols["b_z"]) ** 2)
+    idx = idx[dist[idx] <= 8]
+    if len(idx) == 0:
+        return None
+    hx, hz, hy = cols["h_x"], cols["h_z"], cols["h_y"]
+    rx = (cols["b_x"][idx] - hx[idx]) / np.maximum(dist[idx], 1e-6)
+    rz = (cols["b_z"][idx] - hz[idx]) / np.maximum(dist[idx], 1e-6)
+    vx = (hx[idx + 3] - hx[idx]) / 3.0
+    vz = (hz[idx + 3] - hz[idx]) / 3.0
+    toward = vx * rx + vz * rz
+    yr = np.radians(cols["h_yaw"][idx])
+    side = vx * np.cos(yr) + vz * np.sin(yr)  # + = left
+    move = np.full(len(idx), -1)
+    push = toward > 0.08
+    move[push & (np.abs(side) <= 0.05)] = 1
+    move[push & (side > 0.05)] = 2
+    move[push & (side < -0.05)] = 3
+    hold = (~push) & (toward >= -0.05)
+    move[hold & (side > 0.05)] = 4
+    move[hold & (side < -0.05)] = 5
+    move[toward < -0.05] = 6
+    landed = np.r_[False, np.diff(cols["b_hurt"]) > 0]
+    got_hit = np.r_[False, np.diff(cols["h_hurt"]) > 0]
+    hit = np.full(len(idx), -1)
+    jump = np.full(len(idx), -1)
+    click = np.full(len(idx), -1)
+    item = np.full(len(idx), -1)
+    sp, blk, hk, sw, g = cols["h_sprint"], cols["h_block"] if "h_block" in cols else np.zeros(n), cols["h_hook"], cols["h_swing"], cols["h_ground"]
+    arrow = cols["h_arrow"] if "h_arrow" in cols else np.zeros(n)
+    for q, i in enumerate(idx):
+        w = slice(i, min(i + 3, n))
+        if landed[w].any():
+            j = i + int(np.argmax(landed[w]))
+            after = slice(j, min(j + 6, n))
+            off = (sp[after] < 0.5).sum()
+            if (blk[after] > 0.5).any():
+                hit[q] = 3
+            elif off >= 4:
+                hit[q] = 4
+            elif off >= 1:
+                back_v = (hx[min(j + 3, n - 1)] - hx[j]) * rx[q] + (hz[min(j + 3, n - 1)] - hz[j]) * rz[q]
+                hit[q] = 2 if back_v < -0.1 else 1
+            else:
+                hit[q] = 0
+        if g[i] > 0.5:
+            jumped = (hy[i + 1:i + 4] - hy[i:i + 3] > 0.25).any()
+            recent_hit = got_hit[max(0, i - 3):i + 1].any()
+            jump[q] = (2 if recent_hit else 1) if jumped else 0
+        if dist[i] <= 3.3:
+            click[q] = 0 if (sw[w] > 0.5).any() else 1
+        if 3 <= dist[i] <= 14:
+            item[q] = 1 if ((hk[i + 1:i + 4] > 0) & (hk[i:i + 3] == 0)).any() else (2 if (arrow[w] > 0).any() else 0)
+    return idx, np.stack([move, hit, jump, click, item], 1)
+
+
+def swap_sides(cols):
+    """The same match seen from the human's side (h_ <-> b_)."""
+    out = dict(cols)
+    for k in list(cols):
+        if k.startswith("h_"):
+            out["b_" + k[2:]] = cols[k]
+        elif k.startswith("b_"):
+            out["h_" + k[2:]] = cols[k]
+    return out
+
+
+def train_prior(matches, version, delay):
+    """What players who beat the bot did, situation by situation (as tactics options): the tactics try these first."""
+    import torch
+    X, A, W = [], [], []
+    raw = []
+    for cols, result in matches:
+        if result != "human":
+            continue
+        r = human_decisions(cols, delay)
+        if r is None:
+            continue
+        idx, a = r
+        S, T = windows(cols, idx, "h_", 0, TAC_SNAP), windows(cols, idx, "b_", delay, TAC_SNAP)
+        mem = opp_memory(swap_sides(cols))[idx]   # what the human has seen of the bot so far
+        mode = np.full(len(idx), cols["_mode"])
+        f = tac_features(S, T, mode, np.zeros(len(idx)), mem)
+        X.append(f); A.append(a); W.append(match_weights(cols, result, idx))
+        raw.append((S, T, mode, np.zeros(len(idx), dtype=int), mem))
+    rows = sum(len(x) for x in X)
+    if rows < 3000:
+        return None
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    x = np.concatenate(X); a = np.concatenate(A); w = np.concatenate(W)
+    mean, std = x.mean(0), x.std(0) + 1e-3
+    torch.manual_seed(version)
+    n_out = sum(k for _, k in TAC_HEADS)
+    offs = np.cumsum([0] + [k for _, k in TAC_HEADS])
+    net = torch.nn.Sequential(torch.nn.Linear(N_TAC, 128), torch.nn.ReLU(), torch.nn.Linear(128, 128), torch.nn.ReLU(),
+                              torch.nn.Linear(128, n_out)).to(dev)
+    opt = torch.optim.Adam(net.parameters(), lr=1e-3, weight_decay=1e-5)
+    T_ = lambda v: torch.tensor(v, dtype=torch.float32, device=dev)
+    xt, at, wt = T_((x - mean) / std), torch.tensor(a, dtype=torch.long, device=dev), T_(w)
+    for _ in range(30):
+        perm = torch.randperm(len(xt), device=dev)
+        for i in range(0, len(perm), 4096):
+            b = perm[i:i + 4096]
+            out = net(xt[b])
+            loss = 0
+            for hi in range(len(TAC_HEADS)):
+                ah = at[b, hi]
+                ok = ah >= 0
+                if ok.sum() == 0:
+                    continue
+                l = torch.nn.functional.cross_entropy(out[ok, offs[hi]:offs[hi + 1]], ah[ok], reduction="none")
+                loss = loss + (l * wt[b][ok]).sum() / wt[b][ok].sum()
+            opt.zero_grad(); loss.backward(); opt.step()
+    net = net.cpu().eval()
+    run = lambda f: net(torch.tensor((f - mean) / std, dtype=torch.float32)).detach().numpy()
+    lin = [m for m in net if isinstance(m, torch.nn.Linear)]
+    js = {"mean": mean.astype(float).tolist(), "std": std.astype(float).tolist(),
+          "layers": [{"w": m.weight.detach().numpy().astype(float).tolist(), "b": m.bias.detach().numpy().astype(float).tolist()} for m in lin]}
+    tests = []
+    for _ in range(4):
+        S, Tt, mode, edges, mem = random.choice(raw)
+        j = random.randrange(len(mode))
+        snap = lambda dd: [[float(dd[c][j, kk]) for c in TAC_SNAP] for kk in range(HIST)]
+        one = lambda dd: {c: dd[c][j:j + 1] for c in TAC_SNAP}
+        f = tac_features(one(S), one(Tt), mode[j:j + 1], edges[j:j + 1], mem[j:j + 1])
+        tests.append({"s": snap(S), "t": snap(Tt), "mode": int(mode[j]), "edges": 0, "mem": mem[j].tolist(),
+                      "f": f[0].tolist(), "out": {"prior": run(f)[0].astype(float).tolist()}})
+    return {"kind": "tac", "version": version, "rows": int(rows), "nets": {"prior": js}, "tests": tests}
+
+
 # ---------------------------------------------------------------- loss report
 def loss_report(matches, results):
     """report.txt: where the bot wins and loses exchanges (share of the hits that were the bot's), by situation."""
@@ -788,7 +984,7 @@ def loss_report(matches, results):
 
 # ---------------------------------------------------------------- results and judging
 def tag(cfg):
-    return f"a:{cfg['aim']}|m:{cfg['move']}|r:{cfg['rod']}|t:{cfg['tac']}"
+    return f"a:{cfg['aim']}|m:{cfg['move']}|r:{cfg['rod']}|t:{cfg['tac']}|u:{cfg['tune']}"
 
 
 def read_results():
@@ -807,6 +1003,8 @@ def read_results():
                     m = "a:none|m:none|r:none"
                 if "|t:" not in m:
                     m += "|t:none"
+                if "|u:" not in m:
+                    m += "|u:none"
                 out.append({"time": tm, "model": m, "won": None if p[2] == "" else int(p[2]), "landed": int(p[3]), "taken": int(p[4])})
             except ValueError:
                 pass
@@ -868,12 +1066,16 @@ def save_state(st):
     os.replace(tmp, STATE)
 
 
+_state_prior = ["none"]  # the latest "what winners do" prior (guides which options the tactics try)
+
+
 def set_active(cfg, test=None):
     """The kept parts, the setup being tested, and the hand-written yardstick: the mod picks one at random for each
     match, so all of them meet the same kind of opponents at the same times of day."""
     tmp = ACTIVE + ".tmp"
     with open(tmp, "w") as fh:
-        json.dump(dict(cfg, test=test, control=CONTROL_SHARE, explore=explore_share()), fh)
+        json.dump(dict(cfg, test=test, control=CONTROL_SHARE, explore=explore_share(),
+                       prior=_state_prior[0]), fh)
     os.replace(tmp, ACTIVE)
 
 
@@ -937,6 +1139,11 @@ def step(st):
         keep = bool(z >= KEEP_Z and (len(ctl) < 15 or mc > float(np.mean(ctl))))
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
                               "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M")})
+        if keep and part == "tune":
+            ch = st["testing"].get("changed") or {}
+            if len(ch) == 1:
+                k, (a, b) = next(iter(ch.items()))
+                st["tune_last_good"] = {"key": k, "dir": 1 if b > a else -1}
         if keep:
             log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it ({z:+.1f} SE): clearly better, keeping it")
             st["kept"][part] = name
@@ -950,6 +1157,28 @@ def step(st):
         return
 
     n = count_matches()
+    _state_prior[0] = st.get("prior", "none")
+    if TRAIN_PARTS[st.get("next_part", 0) % len(TRAIN_PARTS)] == "tune" and n >= FIRST_MODEL_MATCHES:
+        # timing changes need no training: try the next one straight away
+        p, changed = propose_tune(st)
+        st["next_part"] = (st.get("next_part", 0) + 1) % len(TRAIN_PARTS)
+        if p is not None:
+            v = st["next_version"]
+            name = f"tune-v{v}"
+            os.makedirs(MODELS, exist_ok=True)
+            with open(os.path.join(MODELS, name + ".json"), "w") as fh:
+                json.dump({"kind": "tune", "version": v, "params": p, "changed": changed}, fh)
+            what = ", ".join(f"{k} {a}->{b}" for k, (a, b) in changed.items()) or "the starting timings (first-hit timing on)"
+            log(f"trying timing {name}: {what}")
+            st["next_version"] = v + 1
+            st["testing"] = {"part": "tune", "name": name, "since": int(time.time()), "changed": changed}
+            save_state(st)
+            cand = dict(st["kept"]); cand["tune"] = name
+            set_active(st["kept"], cand)
+            status(f"Testing tune model {name}: 0/{TEST_GAMES} games played with it. Kept: {tag(st['kept'])}.")
+        else:
+            save_state(st)
+        return
     if n >= 20 and n - st.get("report_at", 0) >= 20:
         try:
             loss_report(read_all(), results)
@@ -964,9 +1193,24 @@ def step(st):
     status(f"Training on {n} matches...")
     log(f"training on {n} matches")
     matches = read_all()
+    # what winners do: refreshed every training round (it guides which options the tactics try)
+    try:
+        pv = st["next_version"]
+        pm = train_prior(matches, pv, st.get("delay", 3))
+        if pm is not None:
+            with open(os.path.join(MODELS, f"prior-v{pv}.json"), "w") as fh:
+                json.dump(pm, fh)
+            st["prior"] = f"prior-v{pv}"
+            _state_prior[0] = st["prior"]
+            st["next_version"] = pv + 1
+            log(f"learned what winners do from {pm['rows']} moments (prior-v{pv}): the tactics try those first")
+    except Exception as e:
+        log(f"prior failed: {e!r}")
     # the next part in turn that has enough material
     for k in range(len(TRAIN_PARTS)):
         part = TRAIN_PARTS[(st.get("next_part", 0) + k) % len(TRAIN_PARTS)]
+        if part == "tune":
+            continue
         v = st["next_version"]
         t0 = time.time()
         if part == "tac":
@@ -1022,6 +1266,7 @@ def main():
         return
     st = load_state()
     save_state(st)
+    _state_prior[0] = st.get("prior", "none")
     if not os.path.exists(SETTINGS):
         with open(SETTINGS, "w") as fh:
             json.dump({"learn_from": "winners", "explore_share": 0.3}, fh, indent=1)
