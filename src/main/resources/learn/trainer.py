@@ -790,6 +790,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "combo_ticks": (12, 8, 18, 2),          # ticks after our hit that the combo counts as ours (no rods mid-combo)
     "combo_rod_dist": (3.4, 3.0, 4.2, 0.2), # our hit carried them past this: rod them out (the combo is over)
     "rod_follow_ms": (500, 250, 900, 100),  # after a close rod lands: sword follow-up, no rod for this long
+    "rod_steady": (1, 0, 1, 1),             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
     "entry_their_miss": (0, 0, 1, 1),       # their rod missing counts as an opening (only while ahead in rods)

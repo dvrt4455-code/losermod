@@ -489,7 +489,13 @@ object Mouse {
 
                 if (rodSmooth) {
                     // aim learned from players' casts that hooked (how far ahead, how high), when there is one
-                    if (rodAiming) {
+                    if (rodAiming && best.spaghetcodes.duckdueller.learn.Tune.i("rod_steady") == 1) {
+                        // the clip's rod: the crosshair stays where the sword aim already has it (on their body), only a
+                        // small lead - no big swing to a predicted point (it swung ~12 deg a tick and didn't land more)
+                        rodAimLearnedNow = false
+                        rotations[0] += rodLeadYaw().coerceIn(-3f, 3f)
+                        rotations[1] = rodPitchOnBody(rotations[1])
+                    } else if (rodAiming) {
                         // the learned aim only while it lands at least as often as the calculated one (Extras keeps score)
                         val learned = if (useLearnedRodAim) best.spaghetcodes.duckdueller.learn.Learn.rodAim() else null
                         rodAimLearnedNow = learned != null

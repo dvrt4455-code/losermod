@@ -95,7 +95,7 @@ object Extras {
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
         Plan.reset()
         if (oddsLoaded) saveOdds()
-        matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1; pending.clear(); latTick.clear()
+        matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1; pending.clear(); latTick.clear(); hookId = -1
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
@@ -258,8 +258,54 @@ object Extras {
         return (m.hits + prior * 4.0) / (m.casts + 4.0)
     }
 
+    // ---- where our hook actually went: followed every tick while it flies, closest pass to their body recorded
+    private var hookId = -1
+    private var hookTicks = 0
+    private var hookBest = 99.0; private var hookSide = 0.0; private var hookAlong = 0.0; private var hookUp = 0.0
+    private var hookDist = 0.0; private var hookUx = 0.0; private var hookUz = 0.0; private var hookTouched = false
+    private fun trackHook(p: EntityPlayer, opp: EntityPlayer) {
+        val h = p.fishEntity
+        if (h != null && h.entityId != hookId) {
+            if (hookId >= 0) reportHook()
+            hookId = h.entityId; hookTicks = 0; hookBest = 99.0; hookTouched = false
+            val dx = opp.posX - p.posX; val dz = opp.posZ - p.posZ; val d = Math.hypot(dx, dz).coerceAtLeast(0.1)
+            hookDist = d; hookUx = dx / d; hookUz = dz / d
+        }
+        if (h == null) { if (hookId >= 0) reportHook(); return }
+        hookTicks++
+        if (hookTicks > 25 || hookTouched) return
+        if (h.caughtEntity === opp) { hookTouched = true; hookBest = 0.0; hookSide = 0.0; hookAlong = 0.0; hookUp = 0.0; return }
+        // relative to them: sideways (+ = to their right as we see it), along our line (+ = past them), height
+        // outside their body (+ = over their head, - = under their feet), from the box edges (0.3 wide, 1.8 tall)
+        val rx = h.posX - opp.posX; val rz = h.posZ - opp.posZ
+        val side = rx * -hookUz + rz * hookUx
+        val along = rx * hookUx + rz * hookUz
+        val up = when { h.posY > opp.posY + 1.8 -> h.posY - (opp.posY + 1.8); h.posY < opp.posY -> h.posY - opp.posY; else -> 0.0 }
+        val flat = Math.hypot(Math.max(0.0, Math.abs(side) - 0.3), Math.max(0.0, Math.abs(along) - 0.3))
+        val miss = Math.hypot(flat, up)
+        if (miss < hookBest) { hookBest = miss; hookSide = side; hookAlong = along; hookUp = up }
+    }
+    private fun reportHook() {
+        val id = hookId; hookId = -1
+        if (id < 0 || hookBest > 50) return
+        fun f(v: Double) = "%.2f".format(java.util.Locale.ROOT, v)
+        val where = if (hookBest < 0.05) "on them" else listOfNotNull(
+            if (Math.abs(hookSide) > 0.3) "${f(Math.abs(hookSide) - 0.3)} ${if (hookSide > 0) "right" else "left"}" else null,
+            if (Math.abs(hookAlong) > 0.3) "${f(Math.abs(hookAlong) - 0.3)} ${if (hookAlong > 0) "past them" else "short"}" else null,
+            if (hookUp > 0) "${f(hookUp)} over their head" else if (hookUp < 0) "${f(-hookUp)} under their feet" else null
+        ).joinToString(", ")
+        event("hook from %.1f went: %s".format(java.util.Locale.ROOT, hookDist, where))
+        try {
+            val file = java.io.File(Learn.dir, "rod-hooks.csv")
+            if (!file.exists()) file.writeText("time,dist,miss,side,along,up,ping\n")
+            file.appendText("%d,%.2f,%.3f,%.3f,%.3f,%.3f,%d\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000,
+                hookDist, hookBest, hookSide, hookAlong, hookUp, Ping.ms))
+        } catch (e: Exception) { }
+    }
+
     /** Every tick of a classic match. */
     fun tick(p: EntityPlayer, opp: EntityPlayer) {
+        trackHook(p, opp)
         val dx = opp.posX - p.posX; val dz = opp.posZ - p.posZ
         val dist = Math.sqrt(dx * dx + dz * dz)
         lastDistX = dist

@@ -67,7 +67,14 @@ interface Rod {
             best.spaghetcodes.duckdueller.learn.Extras.note("rod called off: they stepped in")
             return
         }
-        if (opp != null && waited < T.i("rod_wait")) {
+        // the clip's rod: thrown as soon as it's out (waiting for the aim landed less: 14% vs 23%) - only a crosshair
+        // that's clearly off them gets one short wait
+        val steady = T.i("rod_steady") == 1
+        if (steady && opp != null && waited < 1 && Mouse.aimError > 8f) {
+            TimeUtils.setTimeout(fun () { castRod(quick, waited + 1) }, RandomUtils.randomIntInRange(40, 60))
+            return
+        }
+        if (!steady && opp != null && waited < T.i("rod_wait")) {
             val dist = mc_.thePlayer.getDistanceToEntity(opp).toDouble().coerceAtLeast(1.0)
             val tol = (Math.toDegrees(Math.atan(0.55 / dist)) * T.p("rod_aim_tol")).coerceIn(1.5, 9.0)
             val badMoment = dist < 6.0 && !best.spaghetcodes.duckdueller.learn.Plan.goodRodMoment() && waited < 2 &&
