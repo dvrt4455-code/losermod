@@ -792,6 +792,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_follow_ms": (500, 250, 900, 100),  # after a close rod lands: sword follow-up, no rod for this long
     "rod_steady": (1, 0, 1, 1),
     "rush_max_dist": (4.5, 3.5, 6.5, 0.5),
+    "rhythm_pause": (0, 0, 1, 1),           # after a few missed rods, slow the rhythm for a moment (1) or keep it steady (0)
     "aggr_corner": (1, 0, 1, 1),            # cornered (wall/edge behind, no room to slide): rod them, else step in
     "aggr_outreach": (1, 0, 1, 1),          # out-reached twice: back out to rod range, or step in after their swing
     "aggr_whiff": (1, 0, 1, 1),             # they swing and miss up close: step in for a hit  # push in after a landed rod only from this close (further: keep rodding)

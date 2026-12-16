@@ -623,7 +623,8 @@ object Plan {
                 }
                 // missed rods: after opener_rods with no hit, stop rodding and wait; re-arm after opener_ms
                 if (phase == Phase.OPENER) {
-                    if (holdSince < 0 && rods >= Tune.i("opener_rods") && !RodState.busy()) {
+                    // (off by default now: the clips keep one steady rhythm whether rods land or not)
+                    if (Tune.i("rhythm_pause") == 1 && holdSince < 0 && rods >= Tune.i("opener_rods") && !RodState.busy()) {
                         holdSince = tickNo; Extras.note("rods missed - mix up the rhythm")
                     } else if (holdSince >= 0 && (tickNo - holdSince) * 50 > Tune.i("opener_ms")) {
                         holdSince = -1; rods = 0

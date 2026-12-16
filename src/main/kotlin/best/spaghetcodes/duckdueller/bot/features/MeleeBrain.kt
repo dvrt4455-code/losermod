@@ -54,9 +54,10 @@ object MeleeBrain {
     private var dropJumped = false
 
     fun newMatch() {
-        reactMin = RandomUtils.randomIntInRange(110, 190)
-        reactMax = reactMin + RandomUtils.randomIntInRange(90, 200)
-        reactChance = RandomUtils.randomDoubleInRange(0.65, 0.9)
+        // a quick player's reactions (were 110-390ms and up to a third ignored - read as hesitating)
+        reactMin = RandomUtils.randomIntInRange(80, 120)
+        reactMax = reactMin + RandomUtils.randomIntInRange(30, 60)
+        reactChance = RandomUtils.randomDoubleInRange(0.92, 0.98)
         holdMin = RandomUtils.randomIntInRange(160, 280)
         holdMax = holdMin + RandomUtils.randomIntInRange(250, 550)
         pauseChance = RandomUtils.randomDoubleInRange(0.06, 0.16)

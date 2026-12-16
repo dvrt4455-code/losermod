@@ -495,7 +495,7 @@ object Extras {
             roddedTicks = 14; rodBackDone = false
             Plan.theirRodLanded()
             if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 8 }
-            Plan.hold(14)
+            Plan.hold(6)
             event("rodded - out of their line")
         }
         if (roddedTicks > 0) {
