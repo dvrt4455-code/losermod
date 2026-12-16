@@ -740,6 +740,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_back": (70, 30, 170, 20),          # ms after the cast before swapping back to the sword
     "rod_close_min": (1.8, 1.8, 3.4, 0.4),  # closest distance it still rods at
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
+    "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
 }
 
 

@@ -82,6 +82,26 @@ object Mouse {
     }
 
     /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
+    /**
+     * Lead for the rod: where they'll be when the hook gets there. Counts the hook's flight (~1.4 blocks a tick) plus
+     * our ping (the server throws the hook ~ping/2 late, and what we see of them is ~ping/2 old). Sideways only;
+     * how much of the lead to use is tuned by the trainer (rod_lead).
+     */
+    private fun rodLeadYaw(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 0f
+        val o = DuckDueller.bot?.opponent() ?: return 0f
+        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val vx = (o.posX - o.lastTickPosX).coerceIn(-0.45, 0.45)
+        val vz = (o.posZ - o.lastTickPosZ).coerceIn(-0.45, 0.45)
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+        val ticks = ((dist / 1.4).coerceIn(1.0, 8.0) + ping.coerceIn(0, 400) / 50.0) *
+            best.spaghetcodes.duckdueller.learn.Tune.p("rod_lead")
+        val now = Math.toDegrees(kotlin.math.atan2(dz, dx))
+        val then = Math.toDegrees(kotlin.math.atan2(dz + vz * ticks, dx + vx * ticks))
+        return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-25f, 25f)
+    }
+
     private fun rodStep(rotations: FloatArray, maxRotH: Float, maxRotV: Float, lookRand: Double) {
         val player = DuckDueller.mc.thePlayer
         if (player.ticksExisted == rodLastTick) return
@@ -271,7 +291,11 @@ object Mouse {
 
                 if (rodSmooth) {
                     // aim learned from players' casts that hooked (how far ahead, how high), when there is one
-                    if (rodAiming) best.spaghetcodes.duckdueller.learn.Learn.rodAim()?.let { rotations[0] = it[0]; rotations[1] = it[1] }
+                    if (rodAiming) {
+                        val learned = best.spaghetcodes.duckdueller.learn.Learn.rodAim()
+                        if (learned != null) { rotations[0] = learned[0]; rotations[1] = learned[1] }
+                        else rotations[0] += rodLeadYaw()
+                    }
                     rodStep(rotations, maxRotH, maxRotV, lookRand)
                     return
                 }
