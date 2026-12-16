@@ -14,7 +14,9 @@ import kotlin.math.sqrt
  * The bot's own fight decisions, learned from what worked (classic first).
  *
  * Every 3 ticks it picks one option per head:
- *   move   push / push+strafe left / push+strafe right / hold+strafe left / hold+strafe right / back off   (within 8)
+ *   move   the bot's own fighting / push / push+strafe left / push+strafe right / hold+strafe left /
+ *          hold+strafe right / back off                                                                    (within 8)
+ *          (with "its own fighting" the bot's hand-written fighting keeps the keys and the next three heads rest)
  *   hit    on the next hit it lands: keep pressing / W-tap / S-tap / block-hit / long W-tap (hit-select style)
  *   jump   stay grounded / jump in / jump-reset (jump the tick it gets hit: less knockback taken)
  *   click  attack / hold fire (hit selecting: let them swing first)
@@ -26,7 +28,7 @@ import kotlin.math.sqrt
  * Every decision is written into the match recording.
  */
 object Tactics {
-    val HEADS = intArrayOf(6, 5, 3, 2, 3)
+    val HEADS = intArrayOf(7, 5, 3, 2, 3)
     private const val DECIDE_EVERY = 3
     private val rng = Random()
 
@@ -41,6 +43,8 @@ object Tactics {
     private var resetBack = 0
     private var jumpTicks = 0
     private var engaged = false
+    private var stickyMove = -1      // an option being tried out is kept for a few decisions (a real try, not a flicker)
+    private var stickyLeft = 0
 
     private var nets: List<(DoubleArray) -> DoubleArray> = emptyList()
     private var exploreMode = false
@@ -143,16 +147,25 @@ object Tactics {
             val n = HEADS[hd]
             if (hd < 4 && !melee) { off += n; continue }
             val allowed: (Int) -> Boolean = if (hd == 4) itemOk else { _ -> true }
+            // the moment's skills only matter when the tactics hold the keys (not while the bot fights its own way)
+            if ((hd == 1 || hd == 2 || hd == 3) && action[0] == 0) { off += n; continue }
             val greedy = when {
                 q != null -> bestOf(q, off, n, allowed)
                 hd == 4 -> usualItem
-                hd == 1 -> 1 // W-tap: the usual style
-                else -> 0
+                hd == 1 -> 1 // W-tap
+                else -> 0    // move: the bot's own fighting (the usual style)
             }
             var a = greedy
-            if (rng.nextDouble() < epsilon) {
+            if (hd == 0 && stickyLeft > 0) { a = stickyMove; stickyLeft--; explored = 1 }
+            else if (rng.nextDouble() < epsilon) {
                 val r = rng.nextInt(n)
-                if (allowed(r)) { a = r; if (a != greedy) explored = 1 }
+                if (allowed(r)) {
+                    a = r
+                    if (a != greedy) {
+                        explored = 1
+                        if (hd == 0) { stickyMove = a; stickyLeft = 2 + rng.nextInt(3) } // hold it 9-15 ticks
+                    }
+                }
             }
             action[hd] = a
             recorded[hd] = a
@@ -184,7 +197,7 @@ object Tactics {
             itemDecisionTick = now
             if (melee && action[2] == 1 && p.onGround) jumpTicks = 2 // jump in
         }
-        if (!melee) return release()
+        if (!melee || action[0] == 0) return release() // the bot's own fighting has the keys
         engaged = true
         val landed = opp[0].hurt > opp[1].hurt
         val taken = self[0].hurt > self[1].hurt
@@ -198,12 +211,12 @@ object Tactics {
 
         var fwd = false; var back = false; var left = false; var right = false
         when (action[0]) {
-            0 -> fwd = true
-            1 -> { fwd = true; left = true }
-            2 -> { fwd = true; right = true }
-            3 -> left = true
-            4 -> right = true
-            5 -> { back = true; left = (now / 15) % 2 == 0; right = !left }
+            1 -> fwd = true
+            2 -> { fwd = true; left = true }
+            3 -> { fwd = true; right = true }
+            4 -> left = true
+            5 -> right = true
+            6 -> { back = true; left = (now / 15) % 2 == 0; right = !left }
         }
         if (resetFwdOff > 0) { fwd = false; resetFwdOff-- }
         if (resetBack > 0) { back = true; resetBack-- }
@@ -240,7 +253,7 @@ object Tactics {
     }
 
     fun stop() {
-        release(); lastDecision = -100; itemControlled = false
+        release(); lastDecision = -100; itemControlled = false; stickyLeft = 0
         for (i in 0 until 5) recorded[i] = -1
         recordedExplore = 0
     }

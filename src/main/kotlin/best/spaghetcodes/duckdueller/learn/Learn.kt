@@ -645,7 +645,7 @@ object Learn {
         val cols = listOf("x", "y", "z", "yaw", "pitch", "ground", "hurt", "swing", "sprint", "sneak", "block",
             "item", "use", "hp", "hook", "hookx", "hooky", "hookz", "arrow", "thrown")
         rows.setLength(0)
-        rows.append("# losermod-learn v3 model=").append(matchModel).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
+        rows.append("# losermod-learn v4 model=").append(matchModel).append(" bot=").append(DuckDueller.bot?.javaClass?.simpleName ?: "?").append('\n')
         rows.append("tick,").append(cols.joinToString(",") { "b_$it" }).append(',').append(cols.joinToString(",") { "h_$it" }).append(",dmove,dhit,djump,dclick,drod,explore,edges,ping\n")
         lastFlush = System.currentTimeMillis()
     }

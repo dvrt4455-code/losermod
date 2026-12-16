@@ -145,7 +145,7 @@ def features(s, t, mode):
 
 # ---------------------------------------------------------------- reading the recordings
 def read_match(path):
-    rows, result, header, mode = [], None, None, -1
+    rows, result, header, mode, version = [], None, None, -1, 1
     with open(path) as fh:
         for line in fh:
             line = line.strip()
@@ -155,9 +155,15 @@ def read_match(path):
                 result = line.split(",", 1)[1]
                 continue
             if line.startswith("#"):
-                for part in line.split():
+                parts = line.split()
+                for i, part in enumerate(parts):
                     if part.startswith("bot=") and part[4:] in MODES:
                         mode = MODES.index(part[4:])
+                    if part == "losermod-learn" and i + 1 < len(parts) and parts[i + 1].startswith("v"):
+                        try:
+                            version = int(parts[i + 1][1:])
+                        except ValueError:
+                            pass
                 continue
             if line.startswith("tick,"):
                 header = line.split(",")
@@ -181,6 +187,7 @@ def read_match(path):
         seg[i] = seg[i - 1] if tick[i] - tick[i - 1] == 1 else i
     cols["_seg"] = seg
     cols["_mode"] = mode
+    cols["_version"] = version
     return cols, result
 
 
@@ -451,11 +458,11 @@ def train_part(part, matches, version, delay):
 # counting more, plus how good the position it led to was) is how good that choice was in that situation. Networks
 # learn to predict it for every option; the bot picks the best one, and explores where they're unsure.
 # Keep these identical to Tactics.kt.
-TAC_HEADS = [("move", 6), ("hit", 5), ("jump", 3), ("click", 2), ("item", 3)]
+TAC_HEADS = [("move", 7), ("hit", 5), ("jump", 3), ("click", 2), ("item", 3)]
 N_MEM = 9
 N_TAC = N_FEATURES + 24 + N_MEM
 TAC_SNAP = SNAP_COLS + ["sprint", "use"]
-MIN_DECISIONS = 15000
+MIN_DECISIONS = 10000
 GAMMA = 0.93
 HORIZON = 30
 LOOKAHEAD = 0.5          # weight of the position a choice leads to (learned value 1.5 s later)
@@ -587,7 +594,10 @@ def build_tac(matches):
                 j += 1
             if j < len(dec) and seg[dec[j]] == seg[i] and dec[j] - i < HORIZON + 10:
                 nxt[q] = j
-        a = np.stack([cols["dmove"][dec], cols["dhit"][dec], cols["djump"][dec], cols["dclick"][dec], cols["drod"][dec]], 1)
+        dmove = cols["dmove"][dec].copy()
+        if cols.get("_version", 1) < 4:  # older recordings had no "bot's own fighting" option: their moves shift up one
+            dmove = np.where(dmove >= 0, dmove + 1, dmove)
+        a = np.stack([dmove, cols["dhit"][dec], cols["djump"][dec], cols["dclick"][dec], cols["drod"][dec]], 1)
         w = np.where(cols["explore"][dec] > 0, 1.5, 1.0)  # tried options teach the most
         raw = (S, T, mode, cols["edges"][dec], mem[dec])
         out.append({"f": f, "a": a, "r": r, "next": nxt, "w": w, "raw": raw, "time": cols["_mode"]})
@@ -715,7 +725,7 @@ def loss_report(matches, results):
         s_[0] += landed; s_[1] += taken
 
     fight_len = {"short (under 20 s)": [0, 0], "medium (20-45 s)": [0, 0], "long (over 45 s)": [0, 0]}
-    move_names = ["pushing", "pushing+strafing left", "pushing+strafing right", "holding+strafing left", "holding+strafing right", "backing off"]
+    move_names = ["its own fighting", "pushing", "pushing+strafing left", "pushing+strafing right", "holding+strafing left", "holding+strafing right", "backing off"]
     for cols, result in matches[-400:]:
         n = len(cols["tick"])
         if n < 40:
@@ -739,6 +749,8 @@ def loss_report(matches, results):
         }
         if "dmove" in cols:
             mv = cols["dmove"].copy()
+            if cols.get("_version", 1) < 4:
+                mv = np.where(mv >= 0, mv + 1, mv)
             for i in range(1, n):  # the move in force
                 if mv[i] < 0:
                     mv[i] = mv[i - 1]
@@ -836,9 +848,18 @@ def load_state():
     return st
 
 
+def _plain(o):
+    """numpy numbers / bools -> plain Python (json can't write numpy types)."""
+    if hasattr(o, "item"):
+        return o.item()
+    raise TypeError(f"can't save {type(o).__name__}")
+
+
 def save_state(st):
-    with open(STATE, "w") as fh:
-        json.dump(st, fh, indent=1)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(st, fh, indent=1, default=_plain)
+    os.replace(tmp, STATE)
 
 
 def set_active(cfg, test=None):
@@ -907,9 +928,9 @@ def step(st):
         mc, mb = float(np.mean(c)), float(np.mean(b))
         diff, z = compare(c, b)
         # keep only a clear improvement - not a lucky streak - and never anything below plain hand-written play
-        keep = z >= KEEP_Z and (len(ctl) < 15 or mc > float(np.mean(ctl)))
+        keep = bool(z >= KEEP_Z and (len(ctl) < 15 or mc > float(np.mean(ctl))))
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
-                              "vs_score": round(mb, 4), "kept": keep, "time": time.strftime("%Y-%m-%d %H:%M")})
+                              "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M")})
         if keep:
             log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it ({z:+.1f} SE): clearly better, keeping it")
             st["kept"][part] = name
@@ -956,7 +977,7 @@ def step(st):
             json.dump(model, fh)
         if part == "tac":
             log(f"trained {name} ({model['rows']} fight decisions, {time.time() - t0:.0f} s); testing it")
-            names = {"move": ["push", "push+left", "push+right", "hold+left", "hold+right", "back off"],
+            names = {"move": ["bot's own fighting", "push", "push+left", "push+right", "hold+left", "hold+right", "back off"],
                      "hit": ["keep pressing", "W-tap", "S-tap", "block-hit", "long W-tap"],
                      "jump": ["stay grounded", "jump in", "jump-reset"], "click": ["attack", "hold fire"],
                      "item": ["sword only", "rod", "bow"]}
