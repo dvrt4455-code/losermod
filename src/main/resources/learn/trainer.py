@@ -856,6 +856,7 @@ def phase_losses(rows):
 
 CLIP_RODS_PER_S = 2.3     # the clips (Jack_O_Lantern): rods a second within 9 blocks
 CLIP_ROD_SHARE = 0.45     # ...and share of the time on the rod
+CLIP_ROD_HIT = 0.30       # ...and share of the rods that land (counted by eye in the clip: about 4-6 of 17)
 CLIP_CLOSER = 0.15        # a change that brings the rod rhythm this much closer to the clips is kept even without
                           # winning more - as long as it doesn't win clearly less (z above CLIP_NOT_WORSE)
 CLIP_NOT_WORSE = -0.5
@@ -863,13 +864,14 @@ CLIP_NOT_WORSE = -0.5
 
 def load_clip_profile():
     """the clip targets live in clip-profile.txt (edit it to move the target; written with the defaults once)"""
-    global CLIP_RODS_PER_S, CLIP_ROD_SHARE
+    global CLIP_RODS_PER_S, CLIP_ROD_SHARE, CLIP_ROD_HIT
     path = os.path.join(HERE, "clip-profile.txt")
     if not os.path.exists(path):
         try:
             with open(path, "w") as fh:
                 fh.write("# what the bot is steered toward (from the clips). rods a second within 9 blocks, share of the time\n"
-                         f"# holding the rod within 9 blocks\nrods_per_s={CLIP_RODS_PER_S}\nrod_share={CLIP_ROD_SHARE}\n")
+                         f"# holding the rod within 9 blocks, share of rods that land\nrods_per_s={CLIP_RODS_PER_S}\nrod_share={CLIP_ROD_SHARE}\n"
+                         f"rod_hit={CLIP_ROD_HIT}\n")
         except OSError:
             pass
         return
@@ -883,6 +885,8 @@ def load_clip_profile():
                         CLIP_RODS_PER_S = float(v)
                     elif k == "rod_share":
                         CLIP_ROD_SHARE = float(v)
+                    elif k == "rod_hit":
+                        CLIP_ROD_HIT = float(v)
     except (OSError, ValueError):
         pass
 
@@ -920,12 +924,18 @@ def rhythm(rows):
     return sum(r[13] for r in rows) / (ticks / 20.0), sum(r[15] for r in rows) / ticks
 
 
-def rhythm_gap(rows):
-    """how far from the clips' rod rhythm (0 = spot on; 1 = e.g. half the rate)"""
+def rhythm_gap(rows, model=None, since=0):
+    """how far from the clips' rods (0 = spot on; 1 = e.g. half the rate): speed, time on the rod, and - once a setup
+    has 40+ casts - how often they land (only falling short of the clip counts; landing more is fine)"""
     rr = rhythm(rows)
     if not rr:
         return None
-    return abs(rr[0] - CLIP_RODS_PER_S) / CLIP_RODS_PER_S + abs(rr[1] - CLIP_ROD_SHARE) / CLIP_ROD_SHARE
+    gap = abs(rr[0] - CLIP_RODS_PER_S) / CLIP_RODS_PER_S + abs(rr[1] - CLIP_ROD_SHARE) / CLIP_ROD_SHARE
+    if model is not None:
+        h, n = rod_rate(model, since)
+        if n >= 40:
+            gap += max(0.0, CLIP_ROD_HIT - h / n) / CLIP_ROD_HIT
+    return gap
 
 
 def key_weights():
@@ -993,7 +1003,7 @@ def rod_cast_report():
         return []
     def rate(sel):
         return (f"{sum(r[4] for r in sel) / len(sel) * 100:3.0f}% of {len(sel)}") if sel else "  -"
-    out = ["", f"Rod casts (last {len(rows)}): landed overall {rate(rows)}"]
+    out = ["", f"Rod casts (last {len(rows)}): landed overall {rate(rows)}  (the clip: about {CLIP_ROD_HIT * 100:.0f}%)"]
     for lo, hi in ((0, 4.5), (4.5, 6), (6, 7.5), (7.5, 9), (9, 99)):
         out.append(f"  {lo:>4}-{hi if hi < 99 else '':<4} blocks: {rate([r for r in rows if lo <= r[0] < hi])}")
     out.append(f"  they moved straight: {rate([r for r in rows if r[1] < 0.10])}   strafing: {rate([r for r in rows if r[1] >= 0.10])}"
@@ -1018,6 +1028,14 @@ def propose_tune(st):
             more = rate_off < 0      # rods too little
             steer = {"rod_rhythm_far": -1 if more else 1, "rod_rhythm_close": -1 if more else 1,
                      "rod_max": 1 if more else -1, "opener_rods": 1 if more else -1}
+    # rods landing less often than the clip's: try the aim keys more often (wait a little longer for the aim, tighter
+    # aim tolerance; lead and low aim either way)
+    try:
+        h_, n_ = rod_rate(tag(st["kept"]), st.get("kept_since", 0))
+        if n_ >= 40 and h_ / n_ < CLIP_ROD_HIT - 0.03:
+            steer.update({"rod_wait": 1, "rod_aim_tol": -1, "rod_lead": 0, "rod_low": 0})
+    except Exception:
+        pass
     for _ in range(200):
         p = dict(kept)
         changed = {}
@@ -1036,7 +1054,7 @@ def propose_tune(st):
             for k in keys:
                 d, lo, hi, stp = TUNE_SPACE[k]
                 direction = (last["dir"] if last and last["key"] == k else
-                             steer[k] if k in steer and rs.random() < 0.75 else rs.choice([-1, 1]))
+                             steer[k] if k in steer and steer[k] and rs.random() < 0.75 else rs.choice([-1, 1]))
                 p[k] = round(min(hi, max(lo, p[k] + direction * stp)), 3)
                 if p[k] != kept[k]:
                     changed[k] = (kept[k], p[k])
@@ -1443,7 +1461,7 @@ def step(st):
             rc = [r for r in ps if r[-1] == tag(cand).replace(",", ";")]
             rb = [r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")]
             if len(rc) >= 10 and len(rb) >= 10:
-                gc, gb = rhythm_gap(rc), rhythm_gap(rb)
+                gc, gb = rhythm_gap(rc, tag(cand), since), rhythm_gap(rb, tag(st["kept"]), since)
                 if gc is not None and gb is not None:
                     if keep and gc > gb + 0.35:
                         keep = False
@@ -1462,8 +1480,8 @@ def step(st):
                     log(f"{part} {name}: rods land {hc_ / nc_ * 100:.0f}% vs {hb_ / nb_ * 100:.0f}% without winning less ({z:+.1f} SE): keeping it")
                     try:
                         ps = [r for r in read_plan_stats(100000) if r[0] >= since]
-                        gc = rhythm_gap([r for r in ps if r[-1] == tag(cand).replace(",", ";")])
-                        gb = rhythm_gap([r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")])
+                        gc = rhythm_gap([r for r in ps if r[-1] == tag(cand).replace(",", ";")], tag(cand), since)
+                        gb = rhythm_gap([r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")], tag(st["kept"]), since)
                         if gc is not None and gb is not None and gc > gb + 0.35:
                             keep = False
                             log(f"  ...but it strays from the clip rod rhythm ({gc:.2f} vs {gb:.2f} off): not keeping it")
