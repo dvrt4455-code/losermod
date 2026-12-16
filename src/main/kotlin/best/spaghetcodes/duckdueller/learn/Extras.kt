@@ -311,8 +311,8 @@ object Extras {
     fun rodAimFix(dist: Double): FloatArray {
         loadFixes()
         val b = fixBand(dist)
-        val own = fixes["$oppName|$b"]; val all = fixes["_all|$b"]
-        val f = if (own != null && own.n >= 3) own else all ?: return floatArrayOf(0f, 0f)
+        // one correction for everyone (per player didn't carry over: players rarely come back)
+        val f = fixes["_all|$b"] ?: return floatArrayOf(0f, 0f)
         val d = dist.coerceAtLeast(1.0)
         // + side = aim further right (yaw up); + up = aim higher (pitch down is +, so minus)
         return floatArrayOf(Math.toDegrees(Math.atan(f.side / d)).toFloat(), (-Math.toDegrees(Math.atan(f.up / d))).toFloat())
@@ -327,7 +327,7 @@ object Extras {
         var uErr = if (hit) 0.0 else hookUp
         if (!hit && hookUp == 0.0 && hookAlong < -0.3) uErr = -minOf(0.5, (-hookAlong - 0.3) * 0.3)
         val b = fixBand(hookDist)
-        for (k in listOf("$oppName|$b", "_all|$b")) {
+        for (k in listOf("_all|$b")) {
             val f = fixes.getOrPut(k) { Fix() }
             f.n++; if (hit) f.hits++
             // smaller steps once it lands often (settles on what works instead of jumping around)
@@ -335,9 +335,9 @@ object Extras {
             f.side = (f.side - step * sErr).coerceIn(-1.0, 1.0)
             f.up = (f.up - step * uErr).coerceIn(-0.8, 0.8)
         }
-        val f = fixes["$oppName|$b"]!!
+        val f = fixes["_all|$b"]!!
         if (!hit && (Math.abs(sErr) > 0 || uErr != 0.0))
-            event("rod aim fix (%s, %s blocks): aim %.2f %s, %.2f %s".format(java.util.Locale.ROOT, if (oppName.isEmpty()) "?" else oppName,
+            event("rod aim fix (%s blocks): aim %.2f %s, %.2f %s".format(java.util.Locale.ROOT,
                 arrayOf("<4.5", "4.5-6.5", "6.5+")[b], Math.abs(f.side), if (f.side >= 0) "right" else "left", Math.abs(f.up), if (f.up >= 0) "higher" else "lower"))
         saveFixes()
     }

@@ -214,24 +214,9 @@ object Plan {
     fun edgeSide() = edgeSideNow
     fun edgePriority() = edgePrio
 
-    private fun loadStyle(name: String) {
-        styleName = name
-        try {
-            stylesFile.readLines().forEach { l ->
-                val s = l.split("\t")
-                if (s.size == 4 && s[0] == name) { rushPts = s[1].toDouble() * 0.7; rodPts = s[2].toDouble() * 0.7; bowPts = s[3].toDouble() * 0.7 }
-            }
-        } catch (e: Exception) { }
-    }
-
-    private fun saveStyle() {
-        val n = styleName ?: return
-        try {
-            val lines = try { stylesFile.readLines().filter { !it.startsWith(n + "\t") } } catch (e: Exception) { emptyList() }
-            stylesFile.parentFile?.mkdirs()
-            stylesFile.writeText((lines.takeLast(300) + "$n\t$rushPts\t$rodPts\t$bowPts").joinToString("\n"))
-        } catch (e: Exception) { }
-    }
+    // nothing is remembered per player any more (players rarely come back): each match reads their style fresh
+    private fun loadStyle(name: String) { styleName = name }
+    private fun saveStyle() { }
 
     private fun updateStyle(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppItem: String) {
         if (styleName == null) loadStyle(opp.name)
@@ -311,23 +296,21 @@ object Plan {
         try {
             val m = reachFile.readLines().mapNotNull { l -> l.split("\t").let { if (it.size == 2) it[0] to it[1].toDouble() else null } }.toMap()
             m["_all"]?.let { sessionReach = it.coerceIn(3.3, Tune.p("reach_cap")) }
-            reachPrior = (m[name] ?: sessionReach).coerceIn(3.3, Tune.p("reach_cap"))
+            reachPrior = sessionReach.coerceIn(3.3, Tune.p("reach_cap"))      // (not per player: everyone's)
         } catch (e: Exception) { reachPrior = sessionReach }
         if (reachHits.isEmpty()) reachNow = reachPrior
     }
 
     private fun saveReach() {
-        val name = reachLoadedFor ?: return
+        if (reachLoadedFor == null) return
         if (reachHits.size < 3) return
         sessionReach = sessionReach * 0.7 + reachNow * 0.3
         try {
             val m = LinkedHashMap<String, Double>()
             try { reachFile.readLines().forEach { l -> val p = l.split("\t"); if (p.size == 2) m[p[0]] = p[1].toDouble() } } catch (e: Exception) { }
-            m[name] = (m[name]?.let { it * 0.5 + reachNow * 0.5 } ?: reachNow)
             m.remove("_all")
-            val keep = m.entries.toList().takeLast(400)
             reachFile.parentFile?.mkdirs()
-            reachFile.writeText((listOf("_all\t$sessionReach") + keep.map { "${it.key}\t${it.value}" }).joinToString("\n"))
+            reachFile.writeText("_all\t$sessionReach")
         } catch (e: Exception) { }
     }
 
