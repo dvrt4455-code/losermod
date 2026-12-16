@@ -213,8 +213,13 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // Clip rhythm, close trades included - the one exception is the rod that lost the hits in the logs: up close
             // while they walk straight in (they reach us before the sword is back). Close is fine while they hold their
             // ground, strafe or back off.
+            // rods miss: a close one costs sword time, so only take it when it's likely to land against how this
+            // player is moving (their hit rate this match, strafing or not). At range a miss costs little.
+            val lateral = Math.abs((op.posX - op.lastTickPosX) * -uz + (op.posZ - op.lastTickPosZ) * ux)
+            val chance = best.spaghetcodes.duckdueller.learn.Extras.rodChance(lateral)
+            val farEnough = distance >= 3.3 + closing.coerceAtLeast(0.0) * 6.5 + 0.7
             val rodSafe = distance >= T.p("rod_close_min") &&
-                (closing <= T.p("rod_close_closing") || distance >= 3.3 + closing * 6.5)
+                (farEnough || (closing <= T.p("rod_close_closing") && chance >= T.p("rod_close_minp")))
             val comboGoing = false
             // Closer than that only in the moments a close rod pays (each one switched on/off by the trainer, which keeps
             // a setting only if it wins more): they can't hit us back in time, or the rod keeps our combo going.
@@ -222,7 +227,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val theirLookAtUs = (-Math.sin(oyaw) * -ux + Math.cos(oyaw) * -uz)       // 1 = looking straight at us
             val oppItem = op.heldItem?.unlocalizedName?.lowercase() ?: ""
             val rodded = op.fishEntity?.caughtEntity === mc.thePlayer
-            val closeWindow = distance in 2.4f..5.5f && (
+            val closeWindow = chance >= T.p("rod_close_minp") - 0.1 && distance in 2.4f..5.5f && (
                 // our hit just knocked them back and they're flying away: the rod lands while they're still in reach but
                 // being carried out of it (like the clips: hit, then rod straight away). Within a few ticks of our hit.
                 (T.i("rw_after_hit") == 1 && ticksSinceHit <= T.i("rw_after_ticks") && closing < -0.05) ||
@@ -238,7 +243,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + if (distance > 4.5) maxOf(240, T.jit("rod_gap_far", 0.25)) else maxOf(300, T.jit("rod_gap_close", 0.25))
+                    nextClipRodAt = System.currentTimeMillis() + (if (distance > 4.5) maxOf(240, T.jit("rod_gap_far", 0.25)) else maxOf(300, T.jit("rod_gap_close", 0.25))) *
+                        (if (chance < 0.25) 2 else 1)
                 }
             }
 

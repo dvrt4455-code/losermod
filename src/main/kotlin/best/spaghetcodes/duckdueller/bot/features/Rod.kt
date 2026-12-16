@@ -64,6 +64,7 @@ interface Rod {
             }
         }
         HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
+        best.spaghetcodes.duckdueller.learn.Extras.rodCast()
         val r = if (quick) T.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
         Mouse.rClick(r)
         TimeUtils.setTimeout(fun () {

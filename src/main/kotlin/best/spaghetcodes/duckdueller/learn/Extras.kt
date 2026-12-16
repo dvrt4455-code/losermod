@@ -82,9 +82,40 @@ object Extras {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""
         arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; lagbacks = 0; recent.clear()
+        matchOdds[0] = Odds(); matchOdds[1] = Odds(); pendingCast = -1
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
+
+    // ---- how often our rods actually land (rods miss: a close rod is only worth it if it's likely to hit)
+    // Two kinds of moment, since strafers are much harder to hook: them strafing hard, or not. Per opponent (this
+    // match), leaning on the session-wide rate until there are a few casts against them.
+    private class Odds { var hits = 0; var casts = 0 }
+    private val matchOdds = arrayOf(Odds(), Odds())
+    private val sessionOdds = arrayOf(Odds(), Odds())
+    private var pendingCast = -1      // tick of the cast we're waiting to see land (-1 = none)
+    private var pendingKind = 0
+    @Volatile private var lastLateral = 0.0
+
+    fun rodCast() {
+        if (pendingCast >= 0) settle(false)
+        pendingCast = tickNo
+        pendingKind = if (lastLateral > 0.12) 1 else 0
+    }
+
+    private fun settle(hit: Boolean) {
+        for (o in arrayOf(matchOdds[pendingKind], sessionOdds[pendingKind])) { o.casts++; if (hit) o.hits++ }
+        pendingCast = -1
+    }
+
+    /** Chance our next rod lands, against how they're moving right now. */
+    fun rodChance(lateral: Double): Double {
+        val k = if (lateral > 0.12) 1 else 0
+        val s = sessionOdds[k]; val m = matchOdds[k]
+        // prior: what's been seen this session (weight 4), or a neutral guess before that
+        val prior = if (s.casts >= 6) (s.hits + 1.0) / (s.casts + 2.0) else if (k == 1) 0.4 else 0.55
+        return (m.hits + prior * 4.0) / (m.casts + 4.0)
+    }
 
     /** Every tick of a classic match. */
     fun tick(p: EntityPlayer, opp: EntityPlayer) {
@@ -93,6 +124,15 @@ object Extras {
         val oppHit = opp.hurtTime > lastOppHurt
         val selfHit = p.hurtTime > lastSelfHurt
         lastOppHurt = opp.hurtTime; lastSelfHurt = p.hurtTime
+
+        // ---- did our rod land? (hit while the rod's still out / the hook has them, within ~0.6 s of the cast)
+        val ovx0 = opp.posX - opp.lastTickPosX; val ovz0 = opp.posZ - opp.lastTickPosZ
+        lastLateral = Math.abs(ovx0 * -(dz / dist.coerceAtLeast(0.1)) + ovz0 * (dx / dist.coerceAtLeast(0.1)))
+        if (pendingCast >= 0) {
+            val holdingRod = p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true
+            if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp)) settle(true)
+            else if (tickNo - pendingCast > 12) settle(false)
+        }
 
         // ---- rod-hit rush
         val hook = p.fishEntity
@@ -197,7 +237,8 @@ object Extras {
             if (r[2] > 0) parts.add(JUMPS[r[2]])
             if (r[3] == 1) parts.add("hold fire")
             if (r[4] >= 0) parts.add(ITEMS[r[4]])
-            hudLine = parts.joinToString(", ") + if (Tactics.recordedExplore == 1) " (trying)" else ""
+            hudLine = parts.joinToString(", ") + (if (Tactics.recordedExplore == 1) " (trying)" else "") +
+                "  rod lands ~${Math.round(rodChance(lastLateral) * 100)}%"
         }
     }
 
