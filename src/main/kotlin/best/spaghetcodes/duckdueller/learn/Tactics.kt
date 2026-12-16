@@ -209,6 +209,9 @@ object Tactics {
         val dist = f[2] * 6.0
         val busy = Mouse.isUsingProjectile() || Mouse.isUsingPotion() || Mouse.isRunningAway()
         if (dist > 14.0 || busy) { itemControlled = false; return release() }
+        // the fight plan steers outside the sword fight (opener / entry / reset): its holding, spacing and timing
+        // were being overridden here within 8 blocks
+        if (Plan.steering()) { itemControlled = false; return release() }
         val melee = dist <= 8.0
         val now = p.ticksExisted
         if (now - lastDecision >= DECIDE_EVERY) {

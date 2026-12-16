@@ -740,6 +740,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_rhythm_close": (300, 200, 800, 50),# ms between rods in close sword trades
     "rod_low": (0.5, 0.0, 0.8, 0.1),        # up close (2.5-4): aim the hook this many blocks lower (legs)
     "edge_push": (1, 0, 1, 1),              # angle knockback toward a drop behind them
+    "space_ticks": (24, 0, 40, 4),          # opener: ticks it may give ground when they walk in without an opening
     "rod_hold": (70, 40, 130, 15),          # ms the cast click is held
     "rod_back": (70, 30, 170, 20),          # ms after the cast before swapping back to the sword
     "rod_close_min": (2.5, 2.2, 5.0, 0.3),  # closest distance it still rods at
@@ -797,7 +798,7 @@ def tune_params(name):
 
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
-    "opener": ["opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
+    "opener": ["space_ticks", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",

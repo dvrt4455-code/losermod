@@ -21,6 +21,9 @@ object Plan {
     enum class Phase { OPENER, ENTRY, FIGHT, RESET }
 
     @Volatile var phase = Phase.OPENER; private set
+    @Volatile private var lastTickAt = 0L
+    /** the plan steers (opener / entry / reset); learned movement only gets the keys in the sword fight */
+    fun steering() = System.currentTimeMillis() - lastTickAt < 500 && phase != Phase.FIGHT
     @Volatile var mode = "even"; private set          // FIGHT: press / even / careful
     @Volatile var rods = 0; private set               // rods thrown this opener
     private var since = 0                              // ticks in this phase
@@ -38,6 +41,11 @@ object Plan {
     private var sinceTheirHit = 99
     // their rod: was it out last tick, and did it get us
     private var theirHookOut = false
+    private var offSwordTicks = 0
+    private var turnedTicks = 0
+    private var pokeTicks = ArrayList<Int>()
+    private var spaceTicks = 0
+    @Volatile private var spacingNow = false
     private var theirRodMissed = false
     // rod rhythm stats this match (for report.txt vs the clips: ~2.3 rods/s, ~45% of the time on the rod)
     private var nearTicks = 0
@@ -84,7 +92,7 @@ object Plan {
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
-        theirHookOut = false; theirRodMissed = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
+        theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -162,7 +170,7 @@ object Plan {
         if (phase == p) return
         phase = p; since = 0; farTicks = 0
         if (p == Phase.OPENER) {
-            rods = 0; holdSince = -1; openerAt = System.currentTimeMillis()
+            rods = 0; holdSince = -1; openerAt = System.currentTimeMillis(); spaceTicks = 0
             val me = best.spaghetcodes.duckdueller.DuckDueller.mc.thePlayer
             if (me != null && lastOppHp >= 0) closeExchange(me.health, lastOppHp)
         }
@@ -257,8 +265,10 @@ object Plan {
     fun holdOff(dist: Float) = phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
         dist < Tune.p("opener_hold") + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)
     /** RESET: step back out. */
+    /** opener spacing: they walk in before anything opened up -> give ground (diagonally, rodding) to keep them at
+     *  rod range, for up to ~1.2 s. Never mid-exchange (backing off under a combo only ate hits, per the logs). */
     @Suppress("UNUSED_PARAMETER")
-    fun backOff(dist: Float) = false   // backing off with S just ate combos (logs: 22 hp lost, 1 dealt) - the rod breaks combos instead
+    fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed() = phase != Phase.ENTRY && !eating()
     /** rhythm rods: on everywhere (clips: hit, then rod) except while chasing someone our own hit just sent flying
@@ -270,7 +280,7 @@ object Plan {
     fun eating() = System.currentTimeMillis() < eatingUntil
 
     fun hud(): String = (if (style != "unknown") "[$style] " else "") + when (phase) {
-        Phase.OPENER -> "opener (rods $rods" + (if (holdSince >= 0) ", mixing it up" else "") + ")"
+        Phase.OPENER -> "opener (rods $rods" + (if (holdSince >= 0) ", mixing it up" else "") + (if (spacingNow) ", spacing" else "") + ")"
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
@@ -285,6 +295,7 @@ object Plan {
     fun tick(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppHit: Boolean, selfHit: Boolean, rushing: Boolean) {
         tickNo++
         since++
+        lastTickAt = System.currentTimeMillis()
         if (opp.isSwingInProgress && opp.swingProgressInt <= 1) oppSwingAgo = 0 else oppSwingAgo++
         sinceOurHit++; sinceTheirHit++
         if (lastMyHp >= 0 && p.health < lastMyHp) takenBy[phase.ordinal] += (lastMyHp - p.health).toDouble()
@@ -297,9 +308,14 @@ object Plan {
         val ux = (opp.posX - p.posX) / dist.coerceAtLeast(0.1); val uz = (opp.posZ - p.posZ) / dist.coerceAtLeast(0.1)
         val oyaw = Math.toRadians(opp.rotationYaw.toDouble())
         val theirLook = -Math.sin(oyaw) * -ux + Math.cos(oyaw) * -uz     // 1 = looking straight at us
-        val turned = theirLook < 0.35
+        turnedTicks = if (theirLook < 0.25) turnedTicks + 1 else 0
+        val turned = turnedTicks >= 3
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        offSwordTicks = if (!oppItem.contains("sword")) offSwordTicks + 1 else 0
         val noSword = !oppItem.contains("sword")
+        val offSword = offSwordTicks >= 5                                // not just a quick rod flick
+        if (selfHit && dist > 4.5) pokeTicks.add(tickNo)
+        pokeTicks.removeAll { tickNo - it > 60 }
         val diff = p.health - opp.health
         lastDist = dist
         updateStyle(p, opp, dist, closing, oppItem)
@@ -328,18 +344,16 @@ object Plan {
                     dist < 3.6 -> go(Phase.FIGHT, "they came in")
                     rushing -> enter("rod landed", p, opp)
                     dist < 6.5 && turned -> enter("they turned", p, opp)
-                    dist < 6.5 && noSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
-                    dist < 5.0 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
+                    dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
+                    dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
                     dist < 7.0 && opp.health <= Tune.p("low_hp") -> enter("they're low", p, opp)
                     // standing off while they bow or rod us from range only loses health: take it to them
-                    selfHit && dist > 4.5 -> enter("they're poking us - go in", p, opp)
+                    pokeTicks.size >= 2 && dist > 4.5 -> enter("they're poking us - go in", p, opp)
                     dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
                     // their rod came back empty: they're switching back, nothing coming for a moment
                     theirRodMissed && dist in 3.5..7.5 -> enter("their rod missed", p, opp)
                     // on the edge: knock them off
                     oppEdge != null && dist < 6.0 && Tune.i("edge_push") == 1 -> enter("they're by an edge", p, opp)
-                    // they step in toward us (walking, not the sprint rush the anti-rush rod handles): meet them
-                    dist < 4.6 && closing > 0.08 && !RodState.busy() -> enter("they stepped in", p, opp)
                 }
                 // missed rods: after opener_rods with no hit, stop rodding and wait; re-arm after opener_ms
                 if (phase == Phase.OPENER) {
@@ -375,6 +389,14 @@ object Plan {
                 dist >= 4.0 -> go(Phase.OPENER, "reset done")
                 since > 30 -> go(Phase.FIGHT, "can't get out")
             }
+        }
+
+        // ---- opener spacing: they're walking in without giving anything -> give ground, keep them at rod range
+        spacingNow = false
+        if (phase == Phase.OPENER && dist in 3.6..(Tune.p("opener_hold") - 0.8) && closing > 0.05 && !selfHit &&
+            sinceTheirHit > 10 && spaceTicks < Tune.i("space_ticks") && !edgeBehindUs && !eating() &&
+            !best.spaghetcodes.duckdueller.utils.WorldUtils.airInBack(p, 2f)) {
+            spacingNow = true; spaceTicks++
         }
 
         // ---- defensive gapple: low, backed out to a safe distance, they're not closing fast

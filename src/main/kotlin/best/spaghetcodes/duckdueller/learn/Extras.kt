@@ -171,7 +171,7 @@ object Extras {
         airShare = airShare * 0.97 + (if (opp.onGround) 0.0 else 0.03)
 
         // ---- hit them in the air: an airborne player who gets hit flies further and lands later - push in
-        if (Tune.i("air_push") == 1 && !opp.onGround && dist in 3.0..5.0 && !Movement.learnedControl &&
+        if (Tune.i("air_push") == 1 && !opp.onGround && dist in 3.0..5.0 && !Movement.learnedControl && Plan.phase != Plan.Phase.OPENER &&
             !Mouse.isUsingProjectile() && !RodState.busy()) {
             Movement.startForward()
             if (p.onGround) Movement.startSprinting()
@@ -212,10 +212,10 @@ object Extras {
             if (oppHit) { arHits++; arAt = -1; event("anti-rush rod landed") }   // the rod-hit rush takes over
             else if (since >= 4 && closing < 0.05 && dist > 3.5) { arBaits++; arAt = -1; event("baited: stop anti-rush on them") }
             else if (since >= 9 || dist < 3.6) {
-                // missed: sprint straight back in, so we meet them at full speed (no worse than never rodding)
+                // missed: the plan decides what's next (no blind sprint in during the opener)
                 arAt = -1
-                rushTicks = 8
-                event("anti-rush missed -> sprint in")
+                if (Plan.phase != Plan.Phase.OPENER) rushTicks = 8
+                event("anti-rush missed")
             }
         }
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""

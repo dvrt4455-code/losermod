@@ -500,7 +500,7 @@ object Learn {
             return
         }
         val f = if (ok) myFeatures() else null
-        if (f == null || f[2] * 6.0 > 8.0 || n == null || p == null) {
+        if (f == null || f[2] * 6.0 > 8.0 || n == null || p == null || Plan.steering()) {
             if (best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl) best.spaghetcodes.duckdueller.bot.player.Movement.learnedControl = false
             return
         }
