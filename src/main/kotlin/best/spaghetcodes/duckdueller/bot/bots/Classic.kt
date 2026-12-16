@@ -262,13 +262,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             if (lastRodRangeDist > T.p("rod_max") && distance <= T.p("rod_max")) nextClipRodAt = 0L
             lastRodRangeDist = distance.toDouble()
             val rhythm = plan.rhythmRods(op.health)
-            // within ~7 blocks a miss costs sword time: only with decent odds against how they move, and at a moment the
-            // hook is likely to land (straight line, just landed, just threw their rod, just whiffed). Far rods stay free.
-            val midOk = distance > T.p("rod_mid_dist") || closeWindow ||
-                (chance >= T.p("rod_mid_minp") && (plan.goodRodMoment() || lateral < 0.12))
-            val clipRod = clip && midOk && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
+            val clipRod = clip && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
-            if ((rodNow && midOk && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+            if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in

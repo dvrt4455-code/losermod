@@ -743,8 +743,6 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "space_ticks": (24, 0, 60, 4),          # opener: most ticks per opener it backs out while they walk in
     "swing_dist": (4.0, 3.4, 4.8, 0.2),     # swing only when they're this close (+ delay allowance)
     "reach_cap": (5.5, 4.5, 6.5, 0.5),      # most the learned "their reach" may be
-    "rod_mid_dist": (7.0, 5.5, 8.5, 0.5),   # closer than this a rod needs decent odds and a good moment
-    "rod_mid_minp": (0.25, 0.1, 0.5, 0.05), # the odds it needs there
     "meet_dist": (4.0, 3.6, 4.8, 0.2),      # stop backing out here and stay on the sword to swing first
     "trade_window": (12, 6, 20, 2),         # ticks: our hit within this of theirs is a trade, not an opening
     "ping_space": (4.0, 0.0, 8.0, 1.0),     # extra blocks kept per second of measured delay (above ~60 ms)
@@ -808,7 +806,7 @@ def tune_params(name):
 
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
-    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "rod_mid_dist", "rod_mid_minp", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
+    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",

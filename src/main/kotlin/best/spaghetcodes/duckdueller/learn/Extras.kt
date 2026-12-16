@@ -91,7 +91,7 @@ object Extras {
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
-        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0;
+        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; leadMul = 1.0; lastCastTick = -99; latHist.clear();
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
         Plan.reset()
         if (oddsLoaded) saveOdds()
@@ -144,14 +144,33 @@ object Extras {
         pendingCast = tickNo
         pendingKind = kindOf(lastLateral, lastAirborne)
         castDist = lastDistX; castLat = lastLateral; castAir = lastAirborne; castGood = Plan.goodRodMoment()
+        castLatSigned = latHist.lastOrNull() ?: 0.0; lastCastTick = tickNo; latHist.clear()
     }
     private var castDist = 0.0; private var castLat = 0.0; private var castAir = false; private var castGood = false
+    private var castLatSigned = 0.0
+    private val latHist = ArrayList<Double>()          // their signed sideways speed, one per tick (for miss reasons)
+    /** lead multiplier learned this match from how our rods miss: they turn before it lands -> lead less,
+     *  they keep going and it lands behind them -> lead more */
+    @Volatile var leadMul = 1.0; private set
+    private var lastCastTick = -99
     @Volatile private var lastDistX = 0.0
 
     private fun settle(hit: Boolean) {
+        // why did it miss? where they were going when the hook got there vs when we threw it
+        var why = ""
+        if (!hit && !castAir && Math.abs(castLatSigned) > 0.06) {
+            val arrive = (best.spaghetcodes.duckdueller.bot.player.Mouse.hookTicks(castDist) + Ping.ticks()).toInt().coerceAtLeast(1)
+            val then = latHist.getOrNull(arrive - 1) ?: latHist.lastOrNull() ?: castLatSigned
+            if (Math.signum(then) != Math.signum(castLatSigned) && Math.abs(then) > 0.03) {
+                leadMul = (leadMul * 0.85).coerceIn(0.55, 1.4); why = " (they turned before it got there: lead less, x%.2f)".format(java.util.Locale.ROOT, leadMul)
+            } else if (Math.abs(then) > 0.06) {
+                leadMul = (leadMul * 1.08).coerceIn(0.55, 1.4); why = " (they kept going: lead more, x%.2f)".format(java.util.Locale.ROOT, leadMul)
+            }
+        }
+        Plan.onRodResult(hit, castDist)
         // every cast, for the trainer (which casts land: distance, their sideways speed, air, the moment)
         event("rod %s: d=%.1f side=%.2f air=%s moment=%s".format(java.util.Locale.ROOT, if (hit) "LANDED" else "missed",
-            castDist, castLat, castAir, if (castGood) "good" else "strafing"))
+            castDist, castLat, castAir, if (castGood) "good" else "strafing") + why)
         try {
             val f = java.io.File(Learn.dir, "rod-casts.csv")
             if (!f.exists()) f.writeText("time,dist,side,air,good,ping,hit\n")
@@ -193,7 +212,9 @@ object Extras {
 
         // ---- did our rod land? (hit while the rod's still out / the hook has them, within ~0.6 s of the cast)
         val ovx0 = opp.posX - opp.lastTickPosX; val ovz0 = opp.posZ - opp.lastTickPosZ
-        lastLateral = Math.abs(ovx0 * -(dz / dist.coerceAtLeast(0.1)) + ovz0 * (dx / dist.coerceAtLeast(0.1)))
+        val latSigned = ovx0 * -(dz / dist.coerceAtLeast(0.1)) + ovz0 * (dx / dist.coerceAtLeast(0.1))
+        lastLateral = Math.abs(latSigned)
+        latHist.add(latSigned); if (latHist.size > 30) latHist.removeAt(0)
         lastAirborne = !opp.onGround
         // how much of the time they're in the air (strafe-jumper?)
         airShare = airShare * 0.97 + (if (opp.onGround) 0.0 else 0.03)
@@ -206,13 +227,15 @@ object Extras {
         }
         if (pendingCast >= 0) {
             val holdingRod = p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true
-            if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp)) settle(true)
-            else if (tickNo - pendingCast > 12) settle(false)
+            val window = 6 + Ping.ticks().toInt()
+            if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp || (dist > 3.4 && tickNo - pendingCast <= window))) settle(true)
+            else if (tickNo - pendingCast > window) settle(false)
         }
 
         // ---- rod-hit rush
         val hook = p.fishEntity
-        if (oppHit && dist > 3.2 && (hook != null || Mouse.isUsingProjectile()) && Tune.i("rodhit_rush") == 1) {
+        val rodJustOut = tickNo - lastCastTick <= 6 + Ping.ticks().toInt()
+        if (oppHit && dist > 3.2 && (hook != null || Mouse.isUsingProjectile() || rodJustOut) && Tune.i("rodhit_rush") == 1) {
             // only ours if they didn't get us too: a rod trade is even, and charging in on even terms lost every one
             // of those exchanges in the logs
             val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs

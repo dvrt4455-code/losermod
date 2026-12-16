@@ -121,7 +121,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; missStreak = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -347,7 +347,23 @@ object Plan {
     @Suppress("UNUSED_PARAMETER")
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
-    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() && !swordComing(dist)   // the walk-in can still rod from range
+    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() && !swordComing(dist) &&
+        // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
+        !(System.currentTimeMillis() < noRodUntil && dist < 7f) &&
+        // missed twice in a row up close: the next close one waits for a moment it can land (they're reading it)
+        !(missStreak >= 2 && dist < 6f && !goodRodMoment())
+    @Volatile private var noRodUntil = 0L
+    @Volatile private var missStreak = 0
+    /** how each of our rods ended (Extras sees it ~6 ticks + our delay after the cast) */
+    fun onRodResult(hit: Boolean, dist: Double) {
+        if (hit) { missStreak = 0; return }
+        if (dist < 7.0) missStreak++
+        // a miss up close: they know the sword is away for a moment and walk in. Sword up, watch them
+        if (dist < 7.0 && (lastOppSword || lastClosing > 0.05)) {
+            noRodUntil = System.currentTimeMillis() + 450 + Ping.ms
+            Extras.note("rod missed up close - sword up, watch them" + if (missStreak >= 2) " (missed $missStreak in a row: waiting for a clean moment)" else "")
+        }
+    }   // the walk-in can still rod from range
     /** They're walking in with a sword and would reach us before the rod's round trip (~6 ticks + our delay) is
      *  over: stay on the sword. In the logs a third of the HP lost was taken holding the rod like that. */
     fun swordComing(dist: Float): Boolean {
@@ -355,8 +371,8 @@ object Plan {
         // hand too: rodders swap to the sword fast enough to hit us mid-rod. Only a bow in hand is safe.
         // (except right after our own hit while it carries them away: the clips' hit-then-rod, they can't swing back yet)
         if (sinceOurHit <= 8 && lastClosing < -0.05) return false
-        if (dist < danger() && !lastOppItem.contains("bow")) return true
         if (!lastOppSword) return false
+        if (dist < danger()) return true
         val c = lastClosing
         if (c < 0.06) return false
         val roomTicks = (dist - danger()) / c

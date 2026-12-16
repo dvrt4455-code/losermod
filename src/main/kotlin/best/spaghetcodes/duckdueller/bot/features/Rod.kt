@@ -69,7 +69,8 @@ interface Rod {
         if (opp != null && waited < T.i("rod_wait")) {
             val dist = mc_.thePlayer.getDistanceToEntity(opp).toDouble().coerceAtLeast(1.0)
             val tol = (Math.toDegrees(Math.atan(0.55 / dist)) * T.p("rod_aim_tol")).coerceIn(1.5, 9.0)
-            if (Mouse.aimError > tol) {
+            val badMoment = dist < 7.0 && !best.spaghetcodes.duckdueller.learn.Plan.goodRodMoment() && waited < 2
+            if (Mouse.aimError > tol || badMoment) {
                 TimeUtils.setTimeout(fun () { castRod(quick, waited + 1) }, RandomUtils.randomIntInRange(40, 60))
                 return
             }
