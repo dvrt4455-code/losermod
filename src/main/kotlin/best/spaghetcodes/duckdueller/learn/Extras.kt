@@ -222,7 +222,7 @@ object Extras {
         val misses = arTries - arHits - arBaits
         val readsUs = arBaits >= 1 || (misses >= 2 && arHits == 0)    // this player dodges/baits it: leave it
         if (arArmed && arAt < 0 && !readsUs && opp.isSprinting && oppItem.contains("sword") && opp.fishEntity == null &&
-            opp.hurtTime == 0 && theirLat < 0.12 && closing >= Tune.p("ar_close") && !RodState.busy() &&
+            opp.hurtTime == 0 && theirLat < 0.12 && closing >= Tune.p("ar_close") && !RodState.busy() && !Plan.eating() &&
             !Mouse.isUsingProjectile() && !rushing()) {
             // the rod round trip (switch, cast, swap back) is ~6 ticks: cast while they're still that far out of reach
             val castMin = 3.0 + closing * 6.0
@@ -242,7 +242,7 @@ object Extras {
         if (oppHit) hitsInARow = 0
         if (selfHit) hitsInARow++
         val need = Tune.i("escape_hits")
-        if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !RodState.busy() && !Mouse.isUsingProjectile()) {
+        if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !Plan.eating() && !RodState.busy() && !Mouse.isUsingProjectile()) {
             (DuckDueller.bot as? Rod)?.useRod()
             hitsInARow = 0
             event("combo escape rod")

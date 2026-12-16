@@ -746,9 +746,12 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_jump_wait": (1, 0, 1, 1),          # vs strafe-jumpers: rod during their jump, not on the ground
     "air_lead": (1.0, 0.0, 1.6, 0.2),       # sword aim lead on airborne players (share of their locked path)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
-    "opener_hold": (5.0, 4.0, 6.5, 0.5),    # opener: hold this distance instead of walking in
-    "opener_rods": (2, 1, 4, 1),            # rods thrown in the opener before going in
-    "opener_ms": (2500, 1200, 4000, 400),   # opener time limit
+    "opener_hold": (6.5, 5.0, 8.0, 0.5),    # opener: hold this distance instead of walking in
+    "opener_rods": (3, 1, 5, 1),            # missed opener rods before it stops rodding and waits for an opening
+    "opener_ms": (2500, 1200, 4000, 400),   # how long it waits before rodding again
+    "low_hp": (6, 4, 10, 1),                # they're this low: that's an opening, and press
+    "def_gap": (1, 0, 1, 1),                # gapple when low and backed out (if the kit has them)
+    "gap_hp": (10, 6, 14, 2),               # health to gapple at
     "crit_entry": (1, 0, 1, 1),             # jump crit on the entry hit
     "crit_lead": (7, 5, 9, 1),              # ticks before reach that the crit jump starts
     "reset_hits": (2, 1, 4, 1),             # hits taken in a row before backing out to reset

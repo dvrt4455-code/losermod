@@ -7,11 +7,14 @@ import net.minecraft.entity.player.EntityPlayer
 
 /**
  * The fight cycle from the clips. Every exchange goes:
- *   OPENER  - apart (5+ blocks): hold the distance, strafe, rod 1-3 times. Don't just walk in.
- *   ENTRY   - something opened up (rod landed, they turned / whiffed / aren't on the sword, or the rods are thrown):
+ *   OPENER  - apart: hold ~6.5 blocks, strafe, rod. Never walks in without an opening. A missed rod just means
+ *             another rod; after a few misses it stops rodding and holds/strafes, waiting for them to step in, turn or
+ *             whiff (then re-arms the rod after a while).
+ *   ENTRY   - something opened up (rod landed, they turned / whiffed / stepped in / are off the sword / are low):
  *             sword out, close in, and if they can't hit back right away, jump so the first hit lands falling (crit).
- *   FIGHT   - sword exchange. Pressing when ahead, careful when behind.
- *   RESET   - losing the trade: back out, then a fresh OPENER. Separating after a fight also starts a new OPENER.
+ *   FIGHT   - sword exchange. press (ahead, combo going, they're low): rods only to keep the combo or finish.
+ *             even: the usual rhythm. careful (behind / eating hits): backs out sooner.
+ *   RESET   - losing the trade: back out, then a fresh OPENER (gapple there if low and it has one).
  * Numbers are Tune keys (the trainer moves them). Shown on the HUD as "Plan: ...".
  */
 object Plan {
@@ -26,18 +29,23 @@ object Plan {
     private var oppSwingAgo = 99                       // ticks since they last swung
     private var critJumpAt = -1                        // tick of our entry jump (-1 = none)
     private var tickNo = 0
+    private var dealt = 0                              // hits we landed in a row
+    private var holdSince = -1                         // tick the opener stopped rodding (-1 = still rodding)
+    @Volatile var eatingUntil = 0L; private set
+    private var lastGap = 0L
     var critTries = 0; private set
     var critHits = 0; private set
 
     fun reset() {
         phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
+        dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
     }
 
     private fun go(p: Phase, why: String) {
         if (phase == p) return
         phase = p; since = 0; farTicks = 0
-        if (p == Phase.OPENER) rods = 0
+        if (p == Phase.OPENER) { rods = 0; holdSince = -1 }
         if (p != Phase.ENTRY) endCrit()
         Extras.note("${p.name.lowercase()}: $why")
     }
@@ -46,18 +54,24 @@ object Plan {
     fun onCast() { if (phase == Phase.OPENER || phase == Phase.RESET) rods++ }
 
     /** OPENER: don't walk in past the holding distance (they can come to us). */
-    fun holdOff(dist: Float) = phase == Phase.OPENER && dist < Tune.p("opener_hold") && dist >= 3.6f
+    fun holdOff(dist: Float) = phase == Phase.OPENER && dist >= 3.6f &&
+        dist < Tune.p("opener_hold") + (if (mode == "careful") 1.0 else 0.0)
     /** RESET: step back out. */
     fun backOff(dist: Float) = phase == Phase.RESET && dist < 4.8f
-    /** no rods while committing to the entry */
-    fun rodAllowed() = phase != Phase.ENTRY
+    /** no rods while committing to the entry, while the opener is holding after its misses, or while eating */
+    fun rodAllowed() = phase != Phase.ENTRY && !(phase == Phase.OPENER && holdSince >= 0) && !eating()
+    /** rhythm rods (not combo-keeping / finishing ones): off while pressing */
+    fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && mode == "press") || oppHealth <= 4f
+    fun eating() = System.currentTimeMillis() < eatingUntil
 
     fun hud(): String = when (phase) {
-        Phase.OPENER -> "opener (rods ${rods}/${Tune.i("opener_rods")})"
+        Phase.OPENER -> if (holdSince >= 0) "opener - waiting for an opening" else "opener (rods $rods/${Tune.i("opener_rods")})"
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
     } + if (critTries > 0) "  crits $critHits/$critTries" else ""
+
+    private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }
 
     private fun endCrit() { critJumpAt = -1; Mouse.critHold = false }
 
@@ -65,8 +79,8 @@ object Plan {
         tickNo++
         since++
         if (opp.isSwingInProgress && opp.swingProgressInt <= 1) oppSwingAgo = 0 else oppSwingAgo++
-        if (oppHit) taken = 0
-        if (selfHit) taken++
+        if (oppHit) { taken = 0; dealt++ }
+        if (selfHit) { taken++; dealt = 0 }
 
         val ux = (opp.posX - p.posX) / dist.coerceAtLeast(0.1); val uz = (opp.posZ - p.posZ) / dist.coerceAtLeast(0.1)
         val oyaw = Math.toRadians(opp.rotationYaw.toDouble())
@@ -76,8 +90,8 @@ object Plan {
         val noSword = !oppItem.contains("sword")
         val diff = p.health - opp.health
         mode = when {
-            diff >= 4f || opp.health <= 6f -> "press"
-            diff <= -4f -> "careful"
+            taken >= 2 || diff <= -4f -> "careful"
+            diff >= 4f || opp.health <= Tune.p("low_hp") || dealt >= 2 || (opp.hurtTime > 0 && dist < 4.0) -> "press"
             else -> "even"
         }
 
@@ -93,8 +107,17 @@ object Plan {
                     dist < 6.5 && turned -> go(Phase.ENTRY, "they turned")
                     dist < 6.5 && noSword && opp.fishEntity == null -> go(Phase.ENTRY, "they're off the sword")
                     dist < 5.0 && oppSwingAgo in 1..3 && !selfHit -> go(Phase.ENTRY, "they whiffed")
-                    rods >= Tune.i("opener_rods") && !RodState.busy() && since > 6 -> go(Phase.ENTRY, "rods thrown")
-                    since * 50 > Tune.i("opener_ms") -> go(Phase.ENTRY, "opener timed out")
+                    dist < 7.0 && opp.health <= Tune.p("low_hp") -> go(Phase.ENTRY, "they're low")
+                    // they step in toward us (walking, not the sprint rush the anti-rush rod handles): meet them
+                    dist < 4.6 && closing > 0.08 && !RodState.busy() -> go(Phase.ENTRY, "they stepped in")
+                }
+                // missed rods: after opener_rods with no hit, stop rodding and wait; re-arm after opener_ms
+                if (phase == Phase.OPENER) {
+                    if (holdSince < 0 && rods >= Tune.i("opener_rods") && !RodState.busy()) {
+                        holdSince = tickNo; Extras.note("rods missed - wait for an opening")
+                    } else if (holdSince >= 0 && (tickNo - holdSince) * 50 > Tune.i("opener_ms")) {
+                        holdSince = -1; rods = 0
+                    }
                 }
             }
             Phase.ENTRY -> when {
@@ -116,6 +139,29 @@ object Plan {
                 dist >= 5.0 -> go(Phase.OPENER, "reset done")
                 since > 30 -> go(Phase.FIGHT, "can't get out")
             }
+        }
+
+        // ---- defensive gapple: low, backed out to a safe distance, they're not closing fast
+        val now = System.currentTimeMillis()
+        if (Tune.i("def_gap") == 1 && p.health <= Tune.p("gap_hp") && (phase == Phase.RESET || phase == Phase.OPENER) &&
+            dist >= 6.0 && closing < 0.15 && now - lastGap > 4000 && !eating() && !RodState.busy() && !Mouse.isUsingProjectile() &&
+            p.getActivePotionEffect(net.minecraft.potion.Potion.regeneration) == null && hasGap(p)) {
+            lastGap = now; eatingUntil = now + 1900
+            Mouse.stopLeftAC()
+            best.spaghetcodes.duckdueller.bot.player.Inventory.setInvItem("applegold")
+            best.spaghetcodes.duckdueller.utils.TimeUtils.setTimeout(fun () {
+                if (p.heldItem?.unlocalizedName?.lowercase()?.contains("applegold") == true) Mouse.rClick(1700)
+            }, 110)
+            best.spaghetcodes.duckdueller.utils.TimeUtils.setTimeout(fun () {
+                best.spaghetcodes.duckdueller.bot.player.Inventory.setInvItem("sword")
+                Mouse.startLeftAC()
+            }, 1880)
+            Extras.note("gapple")
+        }
+        // they rush us mid-eat: drop it and fight
+        if (eating() && dist < 3.5) {
+            eatingUntil = 0L; Mouse.rClickUp()
+            best.spaghetcodes.duckdueller.bot.player.Inventory.setInvItem("sword"); Mouse.startLeftAC()
         }
 
         // ---- entry jump crit: a 1.8 crit only counts while falling, so jump ~crit_lead ticks before they're in reach

@@ -134,7 +134,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
 
             if (distance < (DuckDueller.config?.maxDistanceAttack ?: 10)) {
-                if (mc.thePlayer.heldItem != null && mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword")) {
+                if (mc.thePlayer.heldItem != null && mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword") && !best.spaghetcodes.duckdueller.learn.Plan.eating()) {
                     Mouse.startLeftAC()
                 }
             } else {
@@ -198,7 +198,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 }
             }
 
-            if (distance < 1.5 && mc.thePlayer.heldItem != null && !mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword")) {
+            if (distance < 1.5 && !best.spaghetcodes.duckdueller.learn.Plan.eating() && mc.thePlayer.heldItem != null && !mc.thePlayer.heldItem.unlocalizedName.lowercase().contains("sword")) {
                 Inventory.setInvItem("sword")
                 Mouse.rClickUp()
                 Mouse.startLeftAC()
@@ -249,9 +249,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 (T.i("rw_rodded_back") == 1 && rodded))
             val jumper = best.spaghetcodes.duckdueller.learn.Extras.airShare > 0.3
             val waitForJump = jumper && op.onGround && distance < 7f && T.i("rod_jump_wait") == 1
-            val clipRod = clip && plan.rodAllowed() && !waitForJump && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+            val rhythm = plan.rhythmRods(op.health)
+            val clipRod = clip && plan.rodAllowed() && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
-            if ((rodNow && plan.rodAllowed() && (rodSafe && !comboGoing || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
+            if ((rodNow && plan.rodAllowed() && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
@@ -275,7 +276,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val o2 = opponent()!!
             val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
             val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
-                !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
+                !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.learn.Plan.eating() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
             if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f)) {
