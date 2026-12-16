@@ -36,6 +36,8 @@ import time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import humanness as hn_  # noqa: E402
 REC = os.path.join(HERE, "recordings")
 MODELS = os.path.join(HERE, "models")
 STATE = os.path.join(HERE, "state.json")
@@ -1084,6 +1086,7 @@ def save_state(st):
     os.replace(tmp, STATE)
 
 
+_state_click = [None]  # the learned click rhythm (sent to the mod in active.json)
 _state_prior = ["none"]  # the latest "what winners do" prior (guides which options the tactics try)
 
 
@@ -1093,7 +1096,7 @@ def set_active(cfg, test=None):
     tmp = ACTIVE + ".tmp"
     with open(tmp, "w") as fh:
         json.dump(dict(cfg, test=test, control=CONTROL_SHARE, explore=explore_share(),
-                       prior=_state_prior[0]), fh)
+                       prior=_state_prior[0], click=_state_click[0]), fh)
     os.replace(tmp, ACTIVE)
 
 
@@ -1155,8 +1158,23 @@ def step(st):
         diff, z = compare(c, b)
         # keep only a clear improvement - not a lucky streak - and never anything below plain hand-written play
         keep = bool(z >= KEEP_Z and (len(ctl) < 15 or mc > float(np.mean(ctl))))
+        # ...and it mustn't look clearly less human than the kept setup
+        hc_mean = hb_mean = None
+        try:
+            hd = hn_.update(HERE, REC, read_match)
+            ref = hn_.reference(hd)
+            hc = hn_.scores_for(hd, ref, tag(cand), since)
+            hb = hn_.scores_for(hd, ref, tag(st["kept"]), since)
+            if len(hc) >= hn_.MIN_HUMAN and len(hb) >= hn_.MIN_HUMAN:
+                hc_mean, hb_mean = float(np.mean(hc)), float(np.mean(hb))
+                if keep and hc_mean < hb_mean - hn_.HUMAN_TOL:
+                    keep = False
+                    log(f"{part} {name} wins more but looks less human ({hc_mean:.2f} vs {hb_mean:.2f}): not keeping it")
+        except Exception as e:
+            log(f"human-likeness check failed: {e!r}")
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
-                              "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M")})
+                              "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M"),
+                              "human": hc_mean, "vs_human": hb_mean})
         if keep and part == "tune":
             ch = st["testing"].get("changed") or {}
             if len(ch) == 1:
@@ -1204,6 +1222,23 @@ def step(st):
             save_state(st)
         except Exception as e:
             log(f"report failed: {e!r}")
+        # human-likeness report, and the click rhythm nudged toward humans'
+        try:
+            hd = hn_.update(HERE, REC, read_match)
+            hs = hn_.report(HERE, hd, hn_.reference(hd))
+            if hs is not None:
+                log(f"human-likeness: {hs:.2f} (see human.txt)")
+            c = hn_.calibrate_clicks(st.get("click"), hd, log)
+            if c is not None and c != st.get("click"):
+                st["click"] = c
+                _state_click[0] = c
+                test = None
+                if st["testing"]:
+                    test = dict(st["kept"]); test[st["testing"]["part"]] = st["testing"]["name"]
+                set_active(st["kept"], test)
+                save_state(st)
+        except Exception as e:
+            log(f"human-likeness failed: {e!r}")
     need = st["trained_at_matches"] + RETRAIN_EVERY if st["trained_at_matches"] > 0 else FIRST_MODEL_MATCHES
     if n < need:
         status(f"Recording: {n} matches so far, training again at {need}. Using: {tag(st['kept'])}.")
@@ -1285,6 +1320,7 @@ def main():
     st = load_state()
     save_state(st)
     _state_prior[0] = st.get("prior", "none")
+    _state_click[0] = st.get("click")
     if not os.path.exists(SETTINGS):
         with open(SETTINGS, "w") as fh:
             json.dump({"learn_from": "winners", "explore_share": 0.3}, fh, indent=1)

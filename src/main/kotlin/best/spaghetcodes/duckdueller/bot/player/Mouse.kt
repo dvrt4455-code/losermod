@@ -279,14 +279,17 @@ object Mouse {
     private var pace = 1.0
     private var paceUntil = 0L
     private val rnd = java.util.Random()
+    // learned from human swings by the trainer (active.json "click"): how irregular the gaps are, how often it pauses
+    @Volatile var clickSpread = 0.16
+    @Volatile var clickPause = 0.03
 
     private fun clickGap(now: Long): Long {
         if (now >= paceUntil) { pace = 1.0 + rnd.nextGaussian() * 0.07; paceUntil = now + 600 + rnd.nextInt(900) }
         val cps = (best.spaghetcodes.duckdueller.learn.Tune.p("cps") * pace).coerceIn(8.0, 18.0)
-        var ms = 1000.0 / cps * (1.0 + rnd.nextGaussian() * 0.16)
+        var ms = 1000.0 / cps * (1.0 + rnd.nextGaussian() * clickSpread)
         val r = rnd.nextDouble()
-        if (r < 0.05) ms = 25.0 + rnd.nextInt(30)          // double click
-        else if (r < 0.08) ms += 60.0 + rnd.nextInt(80)    // tiny hesitation
+        if (r < 0.05) ms = 25.0 + rnd.nextInt(30)                    // double click
+        else if (r < 0.05 + clickPause) ms += 60.0 + rnd.nextInt(80) // tiny hesitation
         return ms.coerceIn(22.0, 240.0).toLong()
     }
 

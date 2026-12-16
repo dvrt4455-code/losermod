@@ -304,6 +304,11 @@ object Learn {
             priorName = j.get("prior")?.takeIf { it.isJsonPrimitive }?.asString ?: "none"
             controlShare = j.get("control")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
             exploreShare = j.get("explore")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
+            // the click rhythm the trainer fitted to human swings (irregularity, pauses)
+            j.get("click")?.takeIf { it.isJsonObject }?.asJsonObject?.let { c ->
+                c.get("spread")?.asDouble?.let { best.spaghetcodes.duckdueller.bot.player.Mouse.clickSpread = it.coerceIn(0.04, 0.4) }
+                c.get("pause_p")?.asDouble?.let { best.spaghetcodes.duckdueller.bot.player.Mouse.clickPause = it.coerceIn(0.0, 0.2) }
+            }
             if (recFile == null) chooseSet(false) // between matches: switch now; during a match: at the next one
         } catch (e: Exception) {
             ChatUtils.info("Learning: couldn't read active.json (${e.message})")
@@ -735,7 +740,7 @@ object Learn {
     fun installTrainerFiles() {
         try {
             dir.mkdirs()
-            for (name in listOf("trainer.py", "setup_trainer.bat", "start_trainer.bat", "README.txt")) {
+            for (name in listOf("trainer.py", "humanness.py", "setup_trainer.bat", "start_trainer.bat", "README.txt")) {
                 val res = Learn::class.java.getResourceAsStream("/learn/$name") ?: continue
                 val bytes = res.readBytes()
                 val f = File(dir, name)
