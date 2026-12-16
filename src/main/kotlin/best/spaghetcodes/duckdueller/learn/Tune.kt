@@ -42,7 +42,10 @@ object Tune {
         "juke_early" to 2.0,
         // close-range rod moments (closer than the safe distance): after our hit knocks them back, when they aren't
         // holding a sword, when they're turned away, right after their rod hooks us
-        "rw_after_hit" to 1.0, "rw_after_ticks" to 5.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0
+        "rw_after_hit" to 1.0, "rw_after_ticks" to 5.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0,
+        // the clip cycle: S-tap after close sword hits (share, ms), how long a combo counts as ours (ticks), how far
+        // our hit has to carry them before the combo-ending rod, how long a landed close rod keeps it on the sword
+        "stap_close" to 0.75, "stap_ms" to 110.0, "combo_ticks" to 12.0, "combo_rod_dist" to 3.4, "rod_follow_ms" to 500.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

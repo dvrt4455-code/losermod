@@ -356,12 +356,32 @@ object Plan {
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
         !(System.currentTimeMillis() < noRodUntil && dist < 7f) &&
         // missed twice in a row up close: the next close one waits for a moment it can land (they're reading it)
-        !(missStreak >= 2 && dist < 6f && !goodRodMoment())
+        !(missStreak >= 2 && dist < 6f && !goodRodMoment()) &&
+        // our close rod just landed: the sword follow-up, not another rod
+        !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
+    @Volatile private var swordFollowUntil = 0L
+    @Volatile private var swordHit = false             // our last hit was a sword hit (not a rod)
+    /** our combo is on: our hit was the last one, recently, and they're still close. No rods mid-combo (the clips
+     *  rod only once the combo ends) */
+    fun comboOn() = sinceOurHit <= Tune.i("combo_ticks") && sinceOurHit < sinceTheirHit && lastDist < Tune.p("combo_rod_dist")
+    /** the combo just ended the clip way: our hit carried them out of reach - rod them on the way out, right now */
+    fun comboEndRod() = swordHit && sinceOurHit in 1..Tune.i("rw_after_ticks") + 3 && sinceOurHit < sinceTheirHit &&
+        lastDist >= Tune.p("combo_rod_dist") && lastDist <= 5.5 && lastClosing < -0.05 && !eating()
+    /** a sword exchange is on and we're in sword range: no rhythm rods (they cost hits and the sword aim) */
+    fun swordRange(dist: Float) = (phase == Phase.FIGHT || phase == Phase.ENTRY) && dist < 3.6f
+    fun ourHitAgo() = sinceOurHit
+    /** room to step back (S-tap): no wall and no drop right behind */
+    fun canStepBack() = !wallBehind && !edgeBehindUs
     @Volatile private var missStreak = 0
     /** how each of our rods ended (Extras sees it ~6 ticks + our delay after the cast) */
     fun onRodResult(hit: Boolean, dist: Double) {
-        if (hit) { missStreak = 0; return }
+        if (hit) {
+            missStreak = 0
+            // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
+            if (dist < 5.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
+            return
+        }
         if (dist < 7.0) missStreak++
         // a miss up close: they know the sword is away for a moment and walk in. Sword up, watch them
         if (dist < 7.0 && (lastOppSword || lastClosing > 0.05)) {
@@ -442,7 +462,8 @@ object Plan {
         if (lastOppHp >= 0 && opp.health < lastOppHp) dealtBy[phase.ordinal] += (lastOppHp - opp.health).toDouble()
         lastMyHp = p.health; lastOppHp = opp.health
         if (selfHit) sinceTheirHit = 0
-        if (oppHit) { taken = 0; dealt++; sinceOurHit = 0 }
+        if (oppHit) { taken = 0; dealt++; sinceOurHit = 0
+            swordHit = p.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true && prevDist < 4.3 }
         if (selfHit) { taken++; dealt = 0 }
 
         val ux = (opp.posX - p.posX) / dist.coerceAtLeast(0.1); val uz = (opp.posZ - p.posZ) / dist.coerceAtLeast(0.1)

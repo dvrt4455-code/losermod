@@ -38,6 +38,8 @@ object Mouse {
     // then a jump back down after the cast). here: one step per game tick that starts gently, gets smaller as it
     // arrives, and is spread smoothly over the rendered frames; after the cast it eases back down to their body
     @Volatile var rodSettleUntil = 0L
+    /** just back on the sword from a close rod: get the crosshair back on their body fast */
+    @Volatile var swordSnapUntil = 0L
     // relaxed aim at range
     private var looseCorrecting = false
     private var looseOffYaw = 0f
@@ -478,6 +480,14 @@ object Mouse {
                 lastStepYaw = 0f
                 lastStepPitch = 0f
 
+                // back from a close rod and still off their body: a quick catch-up first (fast, still eased - not a snap)
+                if (System.currentTimeMillis() < swordSnapUntil && aimError > 3f && !_runningAway && !_usingPotion && !_usingProjectile) {
+                    val k = RandomUtils.randomDoubleInRange(0.55, 0.75).toFloat()
+                    val cap = maxOf(maxRotH, 12f) * RandomUtils.randomDoubleInRange(0.85, 1.1).toFloat()
+                    DuckDueller.mc.thePlayer.rotationYaw += (dyaw * k).coerceIn(-cap, cap)
+                    DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + (dpitch * k).coerceIn(-cap, cap)).coerceIn(-90f, 90f)
+                    return
+                }
                 // a model learned from real players aims in melee range (none yet / too far: the normal aim below)
                 if (!_runningAway && !_usingPotion && !_usingProjectile) {
                     val step = best.spaghetcodes.duckdueller.learn.Learn.aimStep()

@@ -95,7 +95,7 @@ object Extras {
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
         Plan.reset()
         if (oddsLoaded) saveOdds()
-        matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1
+        matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1; pending.clear(); latTick.clear()
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
@@ -134,20 +134,21 @@ object Extras {
             oddsFile.writeText(sessionOdds.joinToString(" ") { "${it.hits} ${it.casts}" })
         } catch (e: Exception) { }
     }
-    private var pendingCast = -1      // tick of the cast we're waiting to see land (-1 = none)
-    private var pendingKind = 0
+    /** one record per cast: rods go out faster than they can be judged, so each waits for its own result (a new
+     *  cast used to mark the last one as missed and its hit went to the new one - that skewed the lead learning) */
+    private class Cast(val tick: Int, val kind: Int, val dist: Double, val lat: Double, val latSigned: Double,
+                       val air: Boolean, val good: Boolean)
+    private val pending = ArrayList<Cast>()
+    private var pendingCast = -1      // (kept for reset) tick of the oldest cast waiting
     @Volatile private var lastLateral = 0.0
 
     fun rodCast() {
         Plan.onCast()
-        if (pendingCast >= 0) settle(false)
-        pendingCast = tickNo
-        pendingKind = kindOf(lastLateral, lastAirborne)
-        castDist = lastDistX; castLat = lastLateral; castAir = lastAirborne; castGood = Plan.goodRodMoment()
-        castLatSigned = latHist.lastOrNull() ?: 0.0; lastCastTick = tickNo; latHist.clear()
+        pending.add(Cast(tickNo, kindOf(lastLateral, lastAirborne), lastDistX, lastLateral, latHist.lastOrNull() ?: 0.0,
+            lastAirborne, Plan.goodRodMoment()))
+        if (pending.size > 4) settle(pending[0], false)
+        lastCastTick = tickNo
     }
-    private var castDist = 0.0; private var castLat = 0.0; private var castAir = false; private var castGood = false
-    private var castLatSigned = 0.0
     // ---- where our rods land best (distance bands), so the spacing can lean toward it
     private val bandEdges = doubleArrayOf(4.5, 6.0, 7.5, 9.0)
     private val bandMid = doubleArrayOf(4.0, 5.25, 6.75, 8.25, 9.5)
@@ -175,18 +176,22 @@ object Extras {
         return if (best < 0) null else bandMid[best]
     }
     private val latHist = ArrayList<Double>()          // their signed sideways speed, one per tick (for miss reasons)
+    private val latTick = ArrayList<Int>()             // the tick of each latHist entry
     /** lead multiplier learned this match from how our rods miss: they turn before it lands -> lead less,
      *  they keep going and it lands behind them -> lead more */
     @Volatile var leadMul = 1.0; private set
     private var lastCastTick = -99
     @Volatile private var lastDistX = 0.0
 
-    private fun settle(hit: Boolean) {
+    private fun settle(c: Cast, hit: Boolean) {
+        pending.remove(c)
+        val castDist = c.dist; val castLat = c.lat; val castAir = c.air; val castGood = c.good; val castLatSigned = c.latSigned
         // why did it miss? where they were going when the hook got there vs when we threw it
         var why = ""
         if (!hit && !castAir && Math.abs(castLatSigned) > 0.06) {
             val arrive = (best.spaghetcodes.duckdueller.bot.player.Mouse.hookTicks(castDist) + Ping.ticks()).toInt().coerceAtLeast(1)
-            val then = latHist.getOrNull(arrive - 1) ?: latHist.lastOrNull() ?: castLatSigned
+            val idx = latTick.indexOfFirst { it >= c.tick + arrive }
+            val then = (if (idx >= 0) latHist[idx] else latHist.lastOrNull()) ?: castLatSigned
             if (Math.signum(then) != Math.signum(castLatSigned) && Math.abs(then) > 0.03) {
                 leadMul = (leadMul * 0.85).coerceIn(0.55, 1.4); why = " (they turned before it got there: lead less, x%.2f)".format(java.util.Locale.ROOT, leadMul)
             } else if (Math.abs(then) > 0.06) {
@@ -208,11 +213,10 @@ object Extras {
             val b = band(castDist)
             bandCasts[b]++; if (hit) bandHits[b]++
         } catch (e: Exception) { }
-        for (o in arrayOf(matchOdds[pendingKind], sessionOdds[pendingKind])) { o.casts++; if (hit) o.hits++ }
+        for (o in arrayOf(matchOdds[c.kind], sessionOdds[c.kind])) { o.casts++; if (hit) o.hits++ }
         // keep the long-run numbers recent: halve them once they get large
-        val s = sessionOdds[pendingKind]
+        val s = sessionOdds[c.kind]
         if (s.casts > 400) { s.casts /= 2; s.hits /= 2 }
-        pendingCast = -1
     }
 
     /** Chance our next rod lands, against how they're moving right now. */
@@ -245,7 +249,7 @@ object Extras {
         val ovx0 = opp.posX - opp.lastTickPosX; val ovz0 = opp.posZ - opp.lastTickPosZ
         val latSigned = ovx0 * -(dz / dist.coerceAtLeast(0.1)) + ovz0 * (dx / dist.coerceAtLeast(0.1))
         lastLateral = Math.abs(latSigned)
-        latHist.add(latSigned); if (latHist.size > 30) latHist.removeAt(0)
+        latHist.add(latSigned); latTick.add(tickNo); if (latHist.size > 40) { latHist.removeAt(0); latTick.removeAt(0) }
         lastAirborne = !opp.onGround
         // how much of the time they're in the air (strafe-jumper?)
         airShare = airShare * 0.97 + (if (opp.onGround) 0.0 else 0.03)
@@ -256,11 +260,17 @@ object Extras {
             Movement.startForward()
             if (p.onGround) Movement.startSprinting()
         }
-        if (pendingCast >= 0) {
+        if (pending.isNotEmpty()) {
             val holdingRod = p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true
+            // a hit goes to the oldest cast whose hook could have got there by now (hook flight + our delay)
             val window = 6 + Ping.ticks().toInt()
-            if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp || (dist > 3.4 && tickNo - pendingCast <= window))) settle(true)
-            else if (tickNo - pendingCast > window) settle(false)
+            if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp || dist > 3.4)) {
+                val c = pending.firstOrNull { tickNo - it.tick <= window + 1 &&
+                    tickNo - it.tick >= (best.spaghetcodes.duckdueller.bot.player.Mouse.hookTicks(it.dist) * 0.5).toInt() }
+                    ?: pending.firstOrNull { tickNo - it.tick <= window + 1 }
+                if (c != null) settle(c, true)
+            }
+            for (c in pending.toList()) if (tickNo - c.tick > window) settle(c, false)
         }
 
         // ---- rod-hit rush

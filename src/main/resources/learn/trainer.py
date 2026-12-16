@@ -785,6 +785,11 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     # close-range rods (inside the safe distance) only in these moments; each kept on only if it wins more
     "rw_after_hit": (1, 0, 1, 1),           # our hit just knocked them back and they're flying away
     "rw_after_ticks": (5, 2, 9, 1),         # ...within this many ticks of our hit
+    "stap_close": (0.75, 0.3, 1.0, 0.1),    # share of close sword hits followed by an S-tap (no counter-hit, sprint reset)
+    "stap_ms": (110, 60, 200, 20),          # how long the S-tap holds S
+    "combo_ticks": (12, 8, 18, 2),          # ticks after our hit that the combo counts as ours (no rods mid-combo)
+    "combo_rod_dist": (3.4, 3.0, 4.2, 0.2), # our hit carried them past this: rod them out (the combo is over)
+    "rod_follow_ms": (500, 250, 900, 100),  # after a close rod lands: sword follow-up, no rod for this long
     "rw_not_sword": (1, 0, 1, 1),           # they aren't holding a sword
     "rw_turned": (1, 0, 1, 1),              # they're turned away from us
     "rw_rodded_back": (0, 0, 1, 1),         # their rod just hooked us: rod straight back
@@ -811,7 +816,7 @@ PHASE_KEYS = {
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
-              "rw_rodded_back", "air_lead", "cps", "rod_hurt_max"],
+              "rw_rodded_back", "air_lead", "cps", "rod_hurt_max", "stap_close", "stap_ms", "combo_ticks", "combo_rod_dist", "rod_follow_ms"],
     "reset": ["reset_hits", "escape_hits", "def_gap", "gap_hp"],
 }
 PLAN_STATS = os.path.join(HERE, "plan-stats.csv")

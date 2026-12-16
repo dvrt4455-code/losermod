@@ -63,6 +63,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     private var backingOff = false
     private var openerSeen = 0L
     private var lastRodRangeDist = 99.0
+    private var comboRodDone = false
 
     override fun onAttack() {
         val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
@@ -78,8 +79,22 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                         tapping = false
                     }, t)
                 } else if (n.contains("sword")) {
-                    // blockhit, but not every single hit and not always the same length
-                    if (RandomUtils.randomDoubleInRange(0.0, 1.0) < MeleeBrain.blockhitChance) {
+                    // S-tap (the clips): a quick step back right after the hit so we don't run into their counter-swing,
+                    // and the sprint resets for the next hit's knockback. Not into a wall / drop, not when they've turned.
+                    val T = best.spaghetcodes.duckdueller.learn.Tune
+                    val opp = opponent()
+                    if (!tapping && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
+                        best.spaghetcodes.duckdueller.learn.Plan.canStepBack() && RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("stap_close")) {
+                        val t = T.jit("stap_ms", 0.25)
+                        Movement.stopForward()
+                        Combat.sTap(t)
+                        tapping = true
+                        TimeUtils.setTimeout(fun () {
+                            tapping = false
+                            Movement.startForward()
+                        }, t + RandomUtils.randomIntInRange(10, 40))
+                    } else if (RandomUtils.randomDoubleInRange(0.0, 1.0) < MeleeBrain.blockhitChance) {
+                        // blockhit, but not every single hit and not always the same length
                         Mouse.rClick(RandomUtils.randomIntInRange(65, 120))
                     }
                 }
@@ -244,10 +259,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val theirLookAtUs = (-Math.sin(oyaw) * -ux + Math.cos(oyaw) * -uz)       // 1 = looking straight at us
             val oppItem = op.heldItem?.unlocalizedName?.lowercase() ?: ""
             val rodded = op.fishEntity?.caughtEntity === mc.thePlayer
-            val closeWindow = chance >= T.p("rod_close_minp") - 0.1 && distance in 2.4f..5.5f && (
+            val closeWindow = !plan.comboOn() && chance >= T.p("rod_close_minp") - 0.1 && distance in 2.4f..5.5f && (
                 // our hit just knocked them back and they're flying away: the rod lands while they're still in reach but
                 // being carried out of it (like the clips: hit, then rod straight away). Within a few ticks of our hit.
-                (T.i("rw_after_hit") == 1 && ticksSinceHit <= T.i("rw_after_ticks") && closing < -0.05) ||
+                // (now its own forced rod above: comboEndRod)
                 // they're not holding a sword (rodding / bowing / eating): no hit coming back right away
                 (T.i("rw_not_sword") == 1 && !oppItem.contains("sword") && distance >= 2.8f) ||
                 // they're turned away from us
@@ -261,7 +276,17 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // coming into rod range from further out: the first rod goes straight away
             if (lastRodRangeDist > T.p("rod_max") && distance <= T.p("rod_max")) nextClipRodAt = 0L
             lastRodRangeDist = distance.toDouble()
-            val rhythm = plan.rhythmRods(op.health)
+            // in a sword exchange up close / mid-combo: sword only. The rod comes out when the combo ends (below)
+            val rhythm = plan.rhythmRods(op.health) && !plan.comboOn() && !plan.swordRange(distance)
+            if (plan.ourHitAgo() == 0) comboRodDone = false
+            // the combo ended the clip way (our hit carried them out of reach): rod them on the way out, straight away
+            if (clip && !comboRodDone && plan.comboEndRod() && T.i("rw_after_hit") == 1 &&
+                !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
+                comboRodDone = true
+                plan.forceRod(); useRod()
+                best.spaghetcodes.duckdueller.learn.Extras.note("combo over - rod them out")
+                nextClipRodAt = System.currentTimeMillis() + maxOf(220, T.jit("rod_rhythm_close", 0.3))
+            }
             val clipRod = clip && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {

@@ -83,8 +83,13 @@ interface Rod {
         TimeUtils.setTimeout(fun () {
             Mouse.setUsingProjectile(false)
             Mouse.rodAiming = false
-            // ease back down to their body instead of snapping
-            Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
+            // back onto their body: quickly up close (a slow settle left the sword aiming at their feet for most of
+            // the next exchange), eased further out where there's time
+            val d = opp?.let { Math.hypot(it.posX - mc_.thePlayer.posX, it.posZ - mc_.thePlayer.posZ) } ?: 9.0
+            if (d < 5.5) {
+                Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(40, 80)
+                Mouse.swordSnapUntil = System.currentTimeMillis() + 350
+            } else Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
         }, RandomUtils.randomIntInRange(30, 70))
         TimeUtils.setTimeout(fun () {
             if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
