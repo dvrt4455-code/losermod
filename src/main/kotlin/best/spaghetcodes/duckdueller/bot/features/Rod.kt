@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft
 
 /** One rod at a time: a new rod waits until the last one is back on the sword (else its swap-back lands mid-cast). */
 object RodState {
+    @Volatile var lastCloseNote = 0L
     @Volatile var busySince = 0L
     fun busy() = busySince != 0L && System.currentTimeMillis() - busySince < 1500
 }
@@ -25,8 +26,6 @@ interface Rod {
         return Math.hypot(o.posX - p.posX, o.posZ - p.posZ) >= 4.5
     }
 
-    private var lastCloseNote = 0L
-
     fun useRod() {
         if (ThrowMatch.active || RodState.busy()) return
         run {
@@ -35,7 +34,7 @@ interface Rod {
                 val d = Math.hypot(o.posX - p.posX, o.posZ - p.posZ)
                 if (best.spaghetcodes.duckdueller.learn.Plan.closeExchange(d)) {
                     val now = System.currentTimeMillis()
-                    if (now - lastCloseNote > 1000) { lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f mid-exchange - sword / back out first".format(java.util.Locale.ROOT, d)) }
+                    if (now - RodState.lastCloseNote > 1000) { RodState.lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f mid-exchange - sword / back out first".format(java.util.Locale.ROOT, d)) }
                     return
                 }
             }
