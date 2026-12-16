@@ -57,7 +57,8 @@ object Plan {
     fun holdOff(dist: Float) = phase == Phase.OPENER && dist >= 3.6f &&
         dist < Tune.p("opener_hold") + (if (mode == "careful") 1.0 else 0.0)
     /** RESET: step back out. */
-    fun backOff(dist: Float) = phase == Phase.RESET && dist < 4.8f
+    @Suppress("UNUSED_PARAMETER")
+    fun backOff(dist: Float) = false   // backing off with S just ate combos (logs: 22 hp lost, 1 dealt) - the rod breaks combos instead
     /** no rods while committing to the entry, while the opener is holding after its misses, or while eating */
     fun rodAllowed() = phase != Phase.ENTRY && !(phase == Phase.OPENER && holdSince >= 0) && !eating()
     /** rhythm rods (not combo-keeping / finishing ones): off while pressing */
@@ -73,7 +74,8 @@ object Plan {
 
     private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }
 
-    private fun endCrit() { critJumpAt = -1; Mouse.critHold = false }
+    private fun endCrit() { if (critJumpAt >= 0) Movement.stopJumping(); critJumpAt = -1; Mouse.critHold = false }
+    fun critJumping() = critJumpAt >= 0
 
     fun tick(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppHit: Boolean, selfHit: Boolean, rushing: Boolean) {
         tickNo++
@@ -108,6 +110,9 @@ object Plan {
                     dist < 6.5 && noSword && opp.fishEntity == null -> go(Phase.ENTRY, "they're off the sword")
                     dist < 5.0 && oppSwingAgo in 1..3 && !selfHit -> go(Phase.ENTRY, "they whiffed")
                     dist < 7.0 && opp.health <= Tune.p("low_hp") -> go(Phase.ENTRY, "they're low")
+                    // standing off while they bow or rod us from range only loses health: take it to them
+                    selfHit && dist > 4.5 -> go(Phase.ENTRY, "they're poking us - go in")
+                    dist < 14.0 && oppItem.contains("bow") -> go(Phase.ENTRY, "they're on the bow")
                     // they step in toward us (walking, not the sprint rush the anti-rush rod handles): meet them
                     dist < 4.6 && closing > 0.08 && !RodState.busy() -> go(Phase.ENTRY, "they stepped in")
                 }
@@ -127,7 +132,7 @@ object Plan {
                 since > 40 -> go(Phase.FIGHT, "contact")
             }
             Phase.FIGHT -> {
-                val need = when (mode) { "careful" -> Tune.i("reset_hits") - 1; "press" -> Tune.i("reset_hits") + 1; else -> Tune.i("reset_hits") }
+                val need = if (mode == "press") Tune.i("reset_hits") + 1 else Tune.i("reset_hits")
                 farTicks = if (dist > 5.0) farTicks + 1 else 0
                 when {
                     taken >= need.coerceAtLeast(1) && dist < 5.0 -> go(Phase.RESET, "losing the trade")
@@ -173,15 +178,17 @@ object Plan {
             val lead = Tune.p("crit_lead")
             if (safe && dist > 3.2 && ticksToReach in (lead - 1.5)..(lead + 1.0)) {
                 Movement.startForward(); Movement.startSprinting()
-                Movement.singleJump(90)
+                Movement.startJumping()
                 critJumpAt = tickNo; critTries++; Mouse.critHold = true
                 Extras.note("jump crit in")
             }
         }
         if (critJumpAt >= 0) {
             val t = tickNo - critJumpAt
+            if (!p.onGround) Movement.stopJumping()
             if (!p.onGround && p.motionY < 0.0) Mouse.critHold = false          // coming down: swing now
-            if (selfHit || t > 16 || (t > 3 && p.onGround)) endCrit()
+            // didn't get off the ground within 2 ticks: forget it, don't hold the swing for nothing
+            if (selfHit || t > 16 || (t >= 2 && p.onGround && p.fallDistance == 0f && t < 6) || (t > 3 && p.onGround)) endCrit()
         }
     }
 }

@@ -754,7 +754,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "gap_hp": (10, 6, 14, 2),               # health to gapple at
     "crit_entry": (1, 0, 1, 1),             # jump crit on the entry hit
     "crit_lead": (7, 5, 9, 1),              # ticks before reach that the crit jump starts
-    "reset_hits": (2, 1, 4, 1),             # hits taken in a row before backing out to reset
+    "reset_hits": (3, 2, 5, 1),             # hits taken in a row before backing out to reset
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
     "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
     "rodhit_rush": (1, 0, 1, 1),            # sprint straight in when our rod hooks them

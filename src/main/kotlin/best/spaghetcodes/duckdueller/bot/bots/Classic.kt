@@ -156,7 +156,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     Movement.startJumping()
                 }
             } else {
-                if (!needJump) {
+                if (!needJump && !best.spaghetcodes.duckdueller.learn.Plan.critJumping()) {
                     Movement.stopJumping()
                 }
             }
@@ -276,7 +276,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val o2 = opponent()!!
             val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
             val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
-                !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.learn.Plan.eating() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
+                !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.learn.Plan.eating() &&
+                best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.OPENER && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
             if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f)) {
