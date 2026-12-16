@@ -22,6 +22,10 @@ object Tune {
         // strafe-jumpers: wait for their jump to rod (path locked in the air), lead the sword aim in the air (share),
         // push in while they're airborne
         "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
+        // fight cycle (Plan): opener holding distance, rods before going in, opener time limit, entry jump crit,
+        // how many ticks ahead the crit jump starts, hits taken in a row before resetting
+        "opener_hold" to 5.0, "opener_rods" to 2.0, "opener_ms" to 2500.0, "crit_entry" to 1.0, "crit_lead" to 7.0,
+        "reset_hits" to 2.0,
         // share of the hook-flight + ping lead the rod aim uses
         "rod_lead" to 0.8,
         // Extras: rush in after our rod hooks them (on/off, ticks to wait), dodge their rods (0 off, 1 strafe, 2 jump,

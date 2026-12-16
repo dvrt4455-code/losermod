@@ -309,6 +309,8 @@ object Mouse {
 
     /** Hit selecting (learned tactics): don't attack for now - let them swing first. */
     @Volatile var holdFire = false
+    /** Entry jump crit (Plan): hold the swing while going up, so the first hit lands while falling. */
+    @Volatile var critHold = false
 
     // ---- Clip Style clicking: timed to the frame (not the 50ms game tick, which rounds CPS down), with a human
     // rhythm: a centre CPS the trainer tunes (default 13, a bit above the clips), a pace that drifts during the
@@ -335,7 +337,7 @@ object Mouse {
 
     private fun clipClick() {
         val now = System.currentTimeMillis()
-        if (DuckDueller.bot?.toggled() != true || !leftAC || holdFire || DuckDueller.mc.thePlayer?.isUsingItem != false) {
+        if (DuckDueller.bot?.toggled() != true || !leftAC || holdFire || critHold || DuckDueller.mc.thePlayer?.isUsingItem != false) {
             nextClickAt = 0L
             return
         }
@@ -352,7 +354,7 @@ object Mouse {
 
     private fun leftACFunc() {
         if (clipClicking()) { clipClick(); return }
-        if (DuckDueller.bot?.toggled() == true && leftAC && !holdFire) {
+        if (DuckDueller.bot?.toggled() == true && leftAC && !holdFire && !critHold) {
             if (!DuckDueller.mc.thePlayer.isUsingItem) {
                 val minCPS = DuckDueller.config?.minCPS ?: 10
                 val maxCPS = DuckDueller.config?.maxCPS ?: 14

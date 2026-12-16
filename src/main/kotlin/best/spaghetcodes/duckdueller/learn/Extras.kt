@@ -28,6 +28,9 @@ object Extras {
     private val recent = java.util.ArrayDeque<Pair<Long, String>>()
     var lagbacks = 0; private set
 
+    /** something the fight plan decided (HUD + debug log) */
+    fun note(s: String) = event(s)
+
     private fun event(s: String) {
         hudEvent = s; hudEventUntil = System.currentTimeMillis() + 900
         val now = System.currentTimeMillis()
@@ -82,6 +85,7 @@ object Extras {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
         arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; lagbacks = 0; recent.clear()
+        Plan.reset()
         if (oddsLoaded) saveOdds()
         matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1
     }
@@ -127,6 +131,7 @@ object Extras {
     @Volatile private var lastLateral = 0.0
 
     fun rodCast() {
+        Plan.onCast()
         if (pendingCast >= 0) settle(false)
         pendingCast = tickNo
         pendingKind = kindOf(lastLateral, lastAirborne)
@@ -270,6 +275,9 @@ object Extras {
                 break
             }
         }
+
+        // ---- the fight cycle (opener / entry / fight / reset)
+        Plan.tick(p, opp, dist, closing, oppHit, selfHit, rushing())
 
         // ---- HUD text
         val r = Tactics.recorded

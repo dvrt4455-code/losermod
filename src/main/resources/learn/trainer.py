@@ -746,6 +746,12 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_jump_wait": (1, 0, 1, 1),          # vs strafe-jumpers: rod during their jump, not on the ground
     "air_lead": (1.0, 0.0, 1.6, 0.2),       # sword aim lead on airborne players (share of their locked path)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
+    "opener_hold": (5.0, 4.0, 6.5, 0.5),    # opener: hold this distance instead of walking in
+    "opener_rods": (2, 1, 4, 1),            # rods thrown in the opener before going in
+    "opener_ms": (2500, 1200, 4000, 400),   # opener time limit
+    "crit_entry": (1, 0, 1, 1),             # jump crit on the entry hit
+    "crit_lead": (7, 5, 9, 1),              # ticks before reach that the crit jump starts
+    "reset_hits": (2, 1, 4, 1),             # hits taken in a row before backing out to reset
     "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
     "rod_lead": (0.8, 0.0, 1.4, 0.2),       # how much to lead the rod for hook flight + ping (0 = aim at them as seen)
     "rodhit_rush": (1, 0, 1, 1),            # sprint straight in when our rod hooks them

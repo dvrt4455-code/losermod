@@ -66,6 +66,7 @@ object StatsHud {
             val a = EnumChatFormatting.AQUA
             if (x.hudLine.isNotEmpty()) mc.fontRendererObj.drawStringWithShadow("${w}Tactics: ${a}${x.hudLine}", 4f, 24f, 0xFFFFFF)
             if (System.currentTimeMillis() < x.hudEventUntil) mc.fontRendererObj.drawStringWithShadow("${y}${x.hudEvent}", 4f, 34f, 0xFFFFFF)
+            mc.fontRendererObj.drawStringWithShadow("${w}Plan: ${EnumChatFormatting.GREEN}${best.spaghetcodes.duckdueller.learn.Plan.hud()}", 4f, 44f, 0xFFFFFF)
         }
     }
 }
