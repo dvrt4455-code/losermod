@@ -202,6 +202,8 @@ object Mouse {
         if (best.spaghetcodes.duckdueller.bot.features.ThrowMatch.active) return
         if (DuckDueller.config?.autoClicker == false) return
         if (DuckDueller.bot?.toggled() == true && DuckDueller.mc.thePlayer != null && !DuckDueller.mc.thePlayer.isUsingItem) {
+            clickTimes.addLast(System.currentTimeMillis())
+            while (clickTimes.size > 40) clickTimes.removeFirst()
             DuckDueller.mc.thePlayer.swingItem()
             best.spaghetcodes.duckdueller.bot.HumanCheck.click()
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
@@ -279,6 +281,8 @@ object Mouse {
     private var pace = 1.0
     private var paceUntil = 0L
     private val rnd = java.util.Random()
+    /** recent click times (for the lagback report) */
+    val clickTimes = java.util.ArrayDeque<Long>()
     // learned from human swings by the trainer (active.json "click"): how irregular the gaps are, how often it pauses
     @Volatile var clickSpread = 0.16
     @Volatile var clickPause = 0.03

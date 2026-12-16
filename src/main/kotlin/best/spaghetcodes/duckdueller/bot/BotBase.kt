@@ -158,6 +158,12 @@ open class BotBase(val queueCommand: String, val quickRefresh: Int = 10000) {
     fun onPacket(packet: Packet<*>) {
         if (toggled) {
             when (packet) {
+                // the server pulling us back (a lagback): note exactly what the bot was doing
+                is net.minecraft.network.play.server.S08PacketPlayerPosLook -> {
+                    if (StateManager.state == StateManager.States.PLAYING) {
+                        mc.addScheduledTask { best.spaghetcodes.duckdueller.learn.Extras.lagback() }
+                    }
+                }
                 is S19PacketEntityStatus -> { // use the status packet for attack events
                     if (packet.opCode.toInt() == 2) { // damage
                         val entity = packet.getEntity(mc.theWorld)

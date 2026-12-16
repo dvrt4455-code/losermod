@@ -25,7 +25,40 @@ object Extras {
     private val JUMPS = arrayOf("ground", "jump in", "jump-reset")
     private val ITEMS = arrayOf("sword", "rod", "bow")
 
-    private fun event(s: String) { hudEvent = s; hudEventUntil = System.currentTimeMillis() + 900 }
+    private val recent = java.util.ArrayDeque<Pair<Long, String>>()
+    var lagbacks = 0; private set
+
+    private fun event(s: String) {
+        hudEvent = s; hudEventUntil = System.currentTimeMillis() + 900
+        val now = System.currentTimeMillis()
+        recent.addLast(Pair(now, s)); while (recent.size > 20) recent.removeFirst()
+        best.spaghetcodes.duckdueller.bot.DebugLog.event("extras: $s")
+    }
+
+    /** The server pulled us back: write down everything that was going on, so the cause can be found. */
+    fun lagback() {
+        val p = DuckDueller.mc.thePlayer ?: return
+        if (tickNo < 60) return  // the teleport into the arena at the start
+        lagbacks++
+        val now = System.currentTimeMillis()
+        val g = DuckDueller.mc.gameSettings
+        val clicks1s = Mouse.clickTimes.count { now - it < 1000 }
+        val clicksTick = Mouse.clickTimes.count { now - it < 50 }
+        val held = p.heldItem?.unlocalizedName?.removePrefix("item.") ?: "nothing"
+        val keys = listOf("W" to g.keyBindForward, "S" to g.keyBindBack, "A" to g.keyBindLeft, "D" to g.keyBindRight,
+            "jump" to g.keyBindJump, "sprintKey" to g.keyBindSprint).filter { it.second.isKeyDown }.joinToString(" ") { it.first }
+        val ev = recent.filter { now - it.first < 1500 }.joinToString("; ") { "${it.second} (${now - it.first}ms ago)" }
+        val opp = DuckDueller.bot?.opponent()
+        val dist = if (opp != null) "%.1f".format(java.util.Locale.ROOT, p.getDistanceToEntity(opp)) else "?"
+        val msg = "LAGBACK #$lagbacks: keys[$keys] sprinting=${p.isSprinting} ground=${p.onGround} hurt=${p.hurtTime} " +
+            "held=$held rodBusy=${RodState.busy()} usingItem=${p.isUsingItem} clicks/s=$clicks1s clicksThisTick=$clicksTick " +
+            "rush=${rushTicks > 0} dodge=$dodgeDir/$dodgeTicks tacticsKeys=${Movement.learnedControl} dist=$dist " +
+            "speed=${"%.3f".format(java.util.Locale.ROOT, Math.hypot(p.posX - p.lastTickPosX, p.posZ - p.lastTickPosZ))} " +
+            "ping=${try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }} " +
+            "recent: ${if (ev.isEmpty()) "none" else ev}"
+        best.spaghetcodes.duckdueller.bot.DebugLog.flag(msg)
+        hudEvent = "LAGBACK #$lagbacks"; hudEventUntil = now + 1500
+    }
 
     // ---- state
     private var lastOppHurt = 0
@@ -48,7 +81,7 @@ object Extras {
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""
-        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0
+        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; lagbacks = 0; recent.clear()
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
