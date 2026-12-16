@@ -347,7 +347,7 @@ object Plan {
     @Suppress("UNUSED_PARAMETER")
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
-    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() && !swordComing(dist) &&
+    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
         !(System.currentTimeMillis() < noRodUntil && dist < 7f) &&
         // missed twice in a row up close: the next close one waits for a moment it can land (they're reading it)
@@ -364,7 +364,9 @@ object Plan {
             Extras.note("rod missed up close - sword up, watch them" + if (missStreak >= 2) " (missed $missStreak in a row: waiting for a clean moment)" else "")
         }
     }   // the walk-in can still rod from range
-    /** They're walking in with a sword and would reach us before the rod's round trip (~6 ticks + our delay) is
+    /** (not used to block rods any more: the clips rod at any range - a rod that's coming out while they step in is
+     *  called off instead, see cancelRodNow)
+     *  They're walking in with a sword and would reach us before the rod's round trip (~6 ticks + our delay) is
      *  over: stay on the sword. In the logs a third of the HP lost was taken holding the rod like that. */
     fun swordComing(dist: Float): Boolean {
         // inside their reach (as they've shown it) the rod is a free hit for them, walking in or not - rod in their
@@ -391,7 +393,7 @@ object Plan {
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
-    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") + "  their reach ~${"%.1f".format(java.util.Locale.ROOT, reachNow)}" +
+    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") + "  their reach ~${"%.1f".format(java.util.Locale.ROOT, reachNow)}" + (if (nearTicks > 100) "  rods %.1f/s (clips 2.3)".format(java.util.Locale.ROOT, nearCasts / (nearTicks / 20.0)) else "") +
         (entryReason?.let { r -> val s = entryScores["open:$r"]; if (s != null && s.n >= 3) "  [$r: ${"%+.1f".format(java.util.Locale.ROOT, s.mean())}]" else "" } ?: "")
 
     private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }

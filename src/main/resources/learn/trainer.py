@@ -847,6 +847,45 @@ def phase_losses(rows):
 
 CLIP_RODS_PER_S = 2.3     # the clips (Jack_O_Lantern): rods a second within 9 blocks
 CLIP_ROD_SHARE = 0.45     # ...and share of the time on the rod
+CLIP_CLOSER = 0.15        # a change that brings the rod rhythm this much closer to the clips is kept even without
+                          # winning more - as long as it doesn't win clearly less (z above CLIP_NOT_WORSE)
+CLIP_NOT_WORSE = -0.5
+
+
+def load_clip_profile():
+    """the clip targets live in clip-profile.txt (edit it to move the target; written with the defaults once)"""
+    global CLIP_RODS_PER_S, CLIP_ROD_SHARE
+    path = os.path.join(HERE, "clip-profile.txt")
+    if not os.path.exists(path):
+        try:
+            with open(path, "w") as fh:
+                fh.write("# what the bot is steered toward (from the clips). rods a second within 9 blocks, share of the time\n"
+                         f"# holding the rod within 9 blocks\nrods_per_s={CLIP_RODS_PER_S}\nrod_share={CLIP_ROD_SHARE}\n")
+        except OSError:
+            pass
+        return
+    try:
+        with open(path) as fh:
+            for l in fh:
+                l = l.split("#")[0].strip()
+                if "=" in l:
+                    k, v = (x.strip() for x in l.split("=", 1))
+                    if k == "rods_per_s":
+                        CLIP_RODS_PER_S = float(v)
+                    elif k == "rod_share":
+                        CLIP_ROD_SHARE = float(v)
+    except (OSError, ValueError):
+        pass
+
+
+def kept_rhythm(st, n=40):
+    """(rods/s, rod share) of the kept setup over its recent games, or None"""
+    try:
+        t = tag(st["kept"]).replace(",", ";")
+        rows = [r for r in read_plan_stats(100000) if r[-1] == t][-n:]
+        return rhythm(rows) if len(rows) >= 8 else None
+    except Exception:
+        return None
 
 
 def rhythm(rows):
@@ -946,6 +985,16 @@ def propose_tune(st):
     kept = tune_params(st["kept"]["tune"])
     tried = set(st.setdefault("tune_tried", []))
     rs = random.Random(st["next_version"])
+    # how far the kept setup is from the clips' rod rhythm: if it rods too little, try shorter gaps / longer rod range
+    # more often (too much: the other way)
+    steer = {}
+    kr = kept_rhythm(st)
+    if kr:
+        rate_off = (kr[0] - CLIP_RODS_PER_S) / CLIP_RODS_PER_S
+        if abs(rate_off) > 0.15:
+            more = rate_off < 0      # rods too little
+            steer = {"rod_rhythm_far": -1 if more else 1, "rod_rhythm_close": -1 if more else 1,
+                     "rod_max": 1 if more else -1, "opener_rods": 1 if more else -1}
     for _ in range(200):
         p = dict(kept)
         changed = {}
@@ -960,10 +1009,11 @@ def propose_tune(st):
                 keys = []
                 for _ in range(rs.choice([1, 1, 2])):
                     cand = [k for k in pool if k not in keys]
-                    keys.append(rs.choices(cand, weights=[w.get(k, 1.0) for k in cand])[0])
+                    keys.append(rs.choices(cand, weights=[w.get(k, 1.0) * (3.0 if k in steer else 1.0) for k in cand])[0])
             for k in keys:
                 d, lo, hi, stp = TUNE_SPACE[k]
-                direction = (last["dir"] if last and last["key"] == k else rs.choice([-1, 1]))
+                direction = (last["dir"] if last and last["key"] == k else
+                             steer[k] if k in steer and rs.random() < 0.75 else rs.choice([-1, 1]))
                 p[k] = round(min(hi, max(lo, p[k] + direction * stp)), 3)
                 if p[k] != kept[k]:
                     changed[k] = (kept[k], p[k])
@@ -1362,16 +1412,22 @@ def step(st):
                     log(f"{part} {name} wins more but looks less human ({hc_mean:.2f} vs {hb_mean:.2f}): not keeping it")
         except Exception as e:
             log(f"human-likeness check failed: {e!r}")
-        # ...and it mustn't drift away from the clips' rod rhythm (rods a second, time on the rod)
+        # ...and it mustn't drift away from the clips' rod rhythm (rods a second, time on the rod). The other way round
+        # too: a change that plays clearly closer to the clips is kept as long as it doesn't win clearly less - that's
+        # how the bot keeps getting closer to the clips instead of only being held there
         try:
             ps = [r for r in read_plan_stats(100000) if r[0] >= since]
             rc = [r for r in ps if r[-1] == tag(cand).replace(",", ";")]
             rb = [r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")]
-            if keep and len(rc) >= 10 and len(rb) >= 10:
+            if len(rc) >= 10 and len(rb) >= 10:
                 gc, gb = rhythm_gap(rc), rhythm_gap(rb)
-                if gc is not None and gb is not None and gc > gb + 0.35:
-                    keep = False
-                    log(f"{part} {name} wins more but strays from the clip rod rhythm ({gc:.2f} vs {gb:.2f} off): not keeping it")
+                if gc is not None and gb is not None:
+                    if keep and gc > gb + 0.35:
+                        keep = False
+                        log(f"{part} {name} wins more but strays from the clip rod rhythm ({gc:.2f} vs {gb:.2f} off): not keeping it")
+                    elif not keep and gc < gb - CLIP_CLOSER and z > CLIP_NOT_WORSE and (hc_mean is None or hb_mean is None or hc_mean >= hb_mean - hn_.HUMAN_TOL):
+                        keep = True
+                        log(f"{part} {name} plays closer to the clips ({gc:.2f} vs {gb:.2f} off) without winning less ({z:+.1f} SE): keeping it")
         except Exception as e:
             log(f"rod rhythm check failed: {e!r}")
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
@@ -1512,6 +1568,7 @@ def main():
         return
     os.makedirs(REC, exist_ok=True)
     os.makedirs(MODELS, exist_ok=True)
+    load_clip_profile()
     try:
         import torch
         log("trainer started, training on " + ("the GPU (" + torch.cuda.get_device_name(0) + ")" if torch.cuda.is_available() else "the CPU (no CUDA GPU found)"))
