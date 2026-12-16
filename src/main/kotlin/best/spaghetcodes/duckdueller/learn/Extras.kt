@@ -36,10 +36,19 @@ object Extras {
     private val dodged = HashSet<Int>()
     private var dodgeDir = 0
     private var dodgeTicks = 0
+    // anti-rush: rod a sword rusher early enough that the sword is back before they arrive
+    private var arArmed = true          // one try per approach (re-armed once they're back out of range)
+    private var arAt = -1               // tick we cast at them (-1 = none pending)
+    private var arTries = 0
+    private var arHits = 0
+    private var arBaits = 0
+    private var arCloseAtCast = 0.0
+    private var tickNo = 0
 
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""
+        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
@@ -67,6 +76,45 @@ object Extras {
             val on = DuckDueller.mc.objectMouseOver?.entityHit === opp
             if (on && dist < 3.3 && !Mouse.isUsingProjectile()) { Mouse.leftClick(); rushTicks = 0 }
             if (dist < 2.0) rushTicks = 0
+        }
+
+        // ---- anti-rush: they sprint straight at us, sword out, closing fast -> rod them early, sidestep, then go in
+        tickNo++
+        val ux = dx / dist.coerceAtLeast(0.1); val uz = dz / dist.coerceAtLeast(0.1)
+        val ovx = opp.posX - opp.lastTickPosX; val ovz = opp.posZ - opp.lastTickPosZ
+        val svx = p.posX - p.lastTickPosX; val svz = p.posZ - p.lastTickPosZ
+        val closing = -((ovx - svx) * ux + (ovz - svz) * uz)          // how fast the gap shrinks, blocks/tick
+        val theirLat = Math.abs(ovx * -uz + ovz * ux)                 // their sideways speed (strafing in?)
+        if (dist > 9.0) arArmed = true
+        if (arAt >= 0) {
+            val since = tickNo - arAt
+            if (oppHit) { arHits++; arAt = -1; event("anti-rush rod landed") }   // the rod-hit rush takes over
+            else if (since >= 4 && closing < 0.05 && dist > 3.5) { arBaits++; arAt = -1; event("baited: stop anti-rush on them") }
+            else if (since >= 9 || dist < 3.6) {
+                // missed: sprint straight back in, so we meet them at full speed (no worse than never rodding)
+                arAt = -1
+                rushTicks = 8
+                event("anti-rush missed -> sprint in")
+            }
+        }
+        val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        val misses = arTries - arHits - arBaits
+        val readsUs = arBaits >= 1 || (misses >= 2 && arHits == 0)    // this player dodges/baits it: leave it
+        if (arArmed && arAt < 0 && !readsUs && opp.isSprinting && oppItem.contains("sword") && opp.fishEntity == null &&
+            opp.hurtTime == 0 && theirLat < 0.12 && closing >= Tune.p("ar_close") && !RodState.busy() &&
+            !Mouse.isUsingProjectile() && !rushing()) {
+            // the rod round trip (switch, cast, swap back) is ~6 ticks: cast while they're still that far out of reach
+            val castMin = 3.0 + closing * 6.0
+            if (dist in castMin..minOf(castMin + Tune.p("ar_window"), 8.5)) {
+                arArmed = false
+                if (Math.random() < Tune.p("ar_use")) {
+                    (DuckDueller.bot as? Rod)?.useRod()
+                    arAt = tickNo; arTries++; arCloseAtCast = closing
+                    // small sidestep while casting: off the line they're running down
+                    if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 4 }
+                    event("anti-rush rod")
+                }
+            }
         }
 
         // ---- combo escape

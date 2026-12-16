@@ -27,7 +27,12 @@ object Tune {
         // clicking (Clip Style): centre CPS, a bit above the clips' 9-13
         "cps" to 13.0,
         // rod: ticks it may wait for the aim to catch up before casting, and how close is close enough (x half-width)
-        "rod_wait" to 3.0, "rod_aim_tol" to 1.0
+        "rod_wait" to 3.0, "rod_aim_tol" to 1.0,
+        // anti-rush rod: how fast a rusher must close (blocks/tick), extra cast range past the safe minimum, share of
+        // rushes it answers (never every time: unreadable)
+        "ar_close" to 0.3, "ar_window" to 1.0, "ar_use" to 0.85,
+        // arrows: juke this many ticks before this opponent usually lets go of a draw
+        "juke_early" to 2.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

@@ -751,6 +751,10 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "cps": (13, 11.5, 15, 0.5),             # clicking speed centre (Clip Style), a bit above the clips' 9-13
     "rod_wait": (3, 0, 5, 1),               # ticks the rod may wait for the aim to catch up before casting
     "rod_aim_tol": (1.0, 0.6, 1.8, 0.2),    # how close the aim must be to cast (x their half-width at that range)
+    "ar_close": (0.3, 0.2, 0.45, 0.05),     # anti-rush: how fast a sword rusher must be closing (blocks/tick)
+    "ar_window": (1.0, 0.4, 1.8, 0.2),      # anti-rush: cast range past the safe minimum (sword back before reach)
+    "ar_use": (0.85, 0.5, 1.0, 0.1),        # anti-rush: share of rushes answered (not every time: unreadable)
+    "juke_early": (2, 0, 5, 1),             # arrows: change direction this many ticks before they usually let go
 }
 
 

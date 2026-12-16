@@ -32,6 +32,11 @@ object BowBrain {
     private var jukeDir = 0
     private var jukeUntil = 0L
 
+    // ---- this opponent's draws: how long they hold before letting go (so the juke lands right before their release)
+    private val drawLengths = ArrayList<Int>()
+    private var wasDrawing = false
+    private var drawBegan = -1
+
     // ---- incoming arrow
     private var dodgeDir = 0
     private var dodgeUntil = 0L
@@ -45,6 +50,47 @@ object BowBrain {
         dodgeDir = 0
         dodgeUntil = 0L
         dodged.clear()
+        drawLengths.clear()
+        wasDrawing = false
+        drawBegan = -1
+    }
+
+    /** Ticks they usually draw before releasing (median of this match's draws; full charge is 20). */
+    private fun usualDraw(): Int {
+        if (drawLengths.size < 2) return 20
+        val s = drawLengths.sorted()
+        return s[s.size / 2].coerceIn(6, 40)
+    }
+
+    /** Solid block where we'd step, or no ground under it (void / drop): don't dodge that way. */
+    private fun blocked(me: EntityPlayer, sx: Double, sz: Double): Boolean {
+        val w = DuckDueller.mc.theWorld ?: return false
+        val x = me.posX + sx * 0.9
+        val z = me.posZ + sz * 0.9
+        val feet = net.minecraft.util.BlockPos(x, me.posY + 0.1, z)
+        val head = feet.up()
+        if (w.getBlockState(feet).block.material.isSolid || w.getBlockState(head).block.material.isSolid) return true
+        for (d in 1..3) if (!w.isAirBlock(feet.down(d))) return false
+        return true
+    }
+
+    /** Ticks until the arrow hits us if we move with (vx, vz) per tick from now (null = it misses). */
+    private fun hitIfMoving(a: EntityArrow, me: EntityPlayer, mvx: Double, mvz: Double): Int? {
+        var x = a.posX; var y = a.posY; var z = a.posZ
+        var vx = a.motionX; var vy = a.motionY; var vz = a.motionZ
+        for (t in 1..40) {
+            x += vx; y += vy; z += vz
+            vx *= 0.99; vy *= 0.99; vz *= 0.99; vy -= 0.05
+            // strafing takes ~2 ticks to get up to speed
+            val k = if (t <= 2) t * 0.5 * t / 2.0 else t - 1.0
+            val ex = me.posX + mvx * k
+            val ez = me.posZ + mvz * k
+            val dx = x - ex
+            val dz = z - ez
+            if (dx * dx + dz * dz < 0.7 * 0.7 && y > me.posY - 0.2 && y < me.posY + 2.0) return t
+            if (y < me.posY - 6) return null
+        }
+        return null
     }
 
     private fun holdsBow(p: EntityPlayer): Boolean =
@@ -73,25 +119,22 @@ object BowBrain {
                 val hitIn = ticksUntilHit(e, me) ?: continue
                 if (hitIn < 2) continue // too late to do anything
                 dodged.add(e.entityId)
-                // perpendicular to the arrow, toward the side we're already off its line (or the way we're going)
-                val hx = e.motionX
-                val hz = e.motionZ
-                val len = sqrt(hx * hx + hz * hz).coerceAtLeast(1e-4)
-                val px = -hz / len
-                val pz = hx / len
-                val offX = me.posX - e.posX
-                val offZ = me.posZ - e.posZ
-                var side = offX * px + offZ * pz
-                if (abs(side) < 0.15) {
-                    // dead on: keep going the way we already move, else random
-                    val r = rightVec(me)
-                    val curWorld = current.toDouble()
-                    side = if (current != 0) (r[0] * px + r[1] * pz) * curWorld else if (RandomUtils.randomBool()) 1.0 else -1.0
-                }
-                val sx = px * side
-                val sz = pz * side
+                // try both sides (strafe ~0.2 blocks/tick): take the one it misses us on, by the most; never into a
+                // wall or off an edge. Neither escapes: the side that buys the most time (it may graze past)
                 val r = rightVec(me)
-                dodgeDir = if (sx * r[0] + sz * r[1] > 0) 1 else -1
+                var best = 0
+                var bestScore = -1.0
+                for (side in intArrayOf(1, -1)) {
+                    val sx = r[0] * side; val sz = r[1] * side
+                    if (blocked(me, sx, sz)) continue
+                    val hit = hitIfMoving(e, me, sx * 0.2, sz * 0.2)
+                    // a miss scores high; keeping the way we already go breaks ties (less of a tell)
+                    var score = if (hit == null) 100.0 else hit.toDouble()
+                    if (side == current) score += 0.5
+                    if (score > bestScore) { bestScore = score; best = side }
+                }
+                if (best == 0) break
+                dodgeDir = best
                 dodgeUntil = now + RandomUtils.randomIntInRange(260, 420)
                 DebugLog.event("arrow incoming, hits in $hitIn ticks: dodge ${if (dodgeDir > 0) "right" else "left"}")
                 break
@@ -100,18 +143,31 @@ object BowBrain {
         if (dodged.size > 64) dodged.clear()
         if (now < dodgeUntil) return dodgeDir
 
-        // 2) they're drawing: change direction around when they'll let go (different moment every draw)
-        if (holdsBow(opp) && opp.isUsingItem) {
+        // 2) they're drawing: change direction right before they usually let go (learned from their draws this match;
+        //    a full charge is 20 ticks), a little different every draw so it can't be timed
+        val drawing = holdsBow(opp) && opp.isUsingItem
+        if (drawing && !wasDrawing) drawBegan = me.ticksExisted
+        if (!drawing && wasDrawing && drawBegan >= 0) {
+            val len = me.ticksExisted - drawBegan
+            if (len in 4..60) { drawLengths.add(len); if (drawLengths.size > 12) drawLengths.removeAt(0) }
+        }
+        wasDrawing = drawing
+        if (drawing) {
             val t = me.ticksExisted
             if (drawStartTick == -1) {
                 drawStartTick = t
-                nextJukeTick = t + RandomUtils.randomIntInRange(9, 20)
+                val early = best.spaghetcodes.duckdueller.learn.Tune.i("juke_early")
+                nextJukeTick = t + (usualDraw() - early + RandomUtils.randomIntInRange(-1, 1)).coerceAtLeast(3)
             }
             if (t >= nextJukeTick) {
                 jukeDir = when {
                     RandomUtils.randomDoubleInRange(0.0, 1.0) < 0.15 -> current // sometimes don't (unreadable)
                     current != 0 -> -current
                     else -> if (RandomUtils.randomBool()) 1 else -1
+                }
+                if (jukeDir != 0) {
+                    val r = rightVec(me)
+                    if (blocked(me, r[0] * jukeDir, r[1] * jukeDir)) jukeDir = -jukeDir // not into a wall / off an edge
                 }
                 jukeUntil = now + RandomUtils.randomIntInRange(250, 550)
                 nextJukeTick = t + RandomUtils.randomIntInRange(7, 15)
