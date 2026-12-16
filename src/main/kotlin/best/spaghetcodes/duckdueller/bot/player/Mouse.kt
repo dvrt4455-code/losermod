@@ -102,6 +102,37 @@ object Mouse {
         return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-25f, 25f)
     }
 
+    /**
+     * Vertical rod lead: if they're in the air (jumping, jump-resetting, knocked up), aim where their height will be
+     * when the hook arrives, following real jump physics (gravity 0.08, drag 0.98 a tick) and assuming they land back
+     * at the height they jumped from. On the ground: no change. Same flight + ping time and rod_lead share as sideways.
+     */
+    private fun rodLeadPitch(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 0f
+        val o = DuckDueller.bot?.opponent() ?: return 0f
+        if (o.onGround) return 0f
+        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        val flat = kotlin.math.sqrt(dx * dx + dz * dz)
+        if (flat < 1.0) return 0f
+        val ticks = ((flat / 1.4).coerceIn(1.0, 8.0) + ping.coerceIn(0, 400) / 50.0) *
+            best.spaghetcodes.duckdueller.learn.Tune.p("rod_lead")
+        var vy = (o.posY - o.lastTickPosY).coerceIn(-1.0, 0.6)
+        var dy = 0.0
+        var t = 0.0
+        while (t < ticks) {
+            val step = minOf(1.0, ticks - t)
+            dy += vy * step
+            vy = (vy - 0.08) * 0.98
+            t += step
+            if (dy < 0 && vy < 0) { dy = 0.0; break }   // back down where they took off
+        }
+        val eye = p.posY + p.eyeHeight
+        val now = -Math.toDegrees(kotlin.math.atan2(o.posY + 1.0 - eye, flat))
+        val then = -Math.toDegrees(kotlin.math.atan2(o.posY + dy + 1.0 - eye, flat))
+        return (then - now).toFloat().coerceIn(-12f, 12f)
+    }
+
     /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
     private fun rodStep(rotations: FloatArray, maxRotH: Float, maxRotV: Float, lookRand: Double) {
         val player = DuckDueller.mc.thePlayer
@@ -331,7 +362,7 @@ object Mouse {
                     if (rodAiming) {
                         val learned = best.spaghetcodes.duckdueller.learn.Learn.rodAim()
                         if (learned != null) { rotations[0] = learned[0]; rotations[1] = learned[1] }
-                        else rotations[0] += rodLeadYaw()
+                        else { rotations[0] += rodLeadYaw(); rotations[1] += rodLeadPitch() }
                     }
                     rodStep(rotations, maxRotH, maxRotV, lookRand)
                     return
