@@ -26,7 +26,7 @@ interface Rod {
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () {
                 HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
-                val r = if (quick) RandomUtils.randomIntInRange(50, 90) else RandomUtils.randomIntInRange(100, 200)
+                val r = if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
@@ -44,7 +44,7 @@ interface Rod {
                             Mouse.startLeftAC()
                         }
                     }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
-                }, r + if (quick) RandomUtils.randomIntInRange(30, 110) else RandomUtils.randomIntInRange(250, 400))
+                }, r + if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400))
             }, if (quick) RandomUtils.randomIntInRange(30, 60) else RandomUtils.randomIntInRange(50, 90))
         }, RandomUtils.randomIntInRange(10, 30))
     }

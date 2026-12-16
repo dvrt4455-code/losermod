@@ -201,13 +201,14 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 else best.spaghetcodes.duckdueller.learn.Learn.rodNow() ?: (distance in 5.7..6.5 || distance in 9.0..9.5)
             // Clip Style: rod on a steady rhythm (~2 a second in the clips), at range and between sword trades
             val clip = DuckDueller.config?.clipStyle == true && itemChoice != 2
-            val clipRod = clip && distance in 1.8..8.5 && System.currentTimeMillis() >= nextClipRodAt &&
-                mc.thePlayer.hurtTime < 6
+            val T = best.spaghetcodes.duckdueller.learn.Tune
+            val clipRod = clip && distance in T.p("rod_close_min")..8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+                mc.thePlayer.hurtTime < T.i("rod_hurt_max")
             if ((rodNow && distance > 2.5 || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + if (distance > 4) RandomUtils.randomIntInRange(280, 450) else RandomUtils.randomIntInRange(380, 650)
+                    nextClipRodAt = System.currentTimeMillis() + if (distance > 4) T.jit("rod_gap_far", 0.25) else T.jit("rod_gap_close", 0.25)
                 }
             }
 

@@ -733,6 +733,13 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "first_hit": (1, 0, 1, 1),           # swing the very tick they come into reach (first-hit timing)
     "first_hit_gap": (10, 4, 20, 3),     # ticks without hits that count as a fresh approach
     "first_hit_sprint": (1, 0, 1, 1),    # be sprinting when they come into reach (more knockback on the first hit)
+    # Clip Style rod rhythm, kept inside what the user's clips show (about 1.5-3 rods a second, rod up 0.1-0.3 s)
+    "rod_gap_far": (360, 200, 600, 40),     # ms between rods at range
+    "rod_gap_close": (520, 280, 1000, 80),  # ms between rods in close sword trades
+    "rod_hold": (70, 40, 130, 15),          # ms the cast click is held
+    "rod_back": (70, 30, 170, 20),          # ms after the cast before swapping back to the sword
+    "rod_close_min": (1.8, 1.8, 3.4, 0.4),  # closest distance it still rods at
+    "rod_hurt_max": (6, 0, 11, 2),          # only rod while its own hurt time is below this (11 = even mid-combo)
 }
 
 
@@ -741,7 +748,9 @@ def tune_params(name):
         return {k: v[0] for k, v in TUNE_SPACE.items()}
     try:
         with open(os.path.join(MODELS, name + ".json")) as fh:
-            return json.load(fh)["params"]
+            saved = json.load(fh)["params"]
+        # older timing sets lack newer settings: fill them with the defaults
+        return {k: saved.get(k, v[0]) for k, v in TUNE_SPACE.items()}
     except (OSError, ValueError, KeyError):
         return {k: v[0] for k, v in TUNE_SPACE.items()}
 
@@ -761,7 +770,7 @@ def propose_tune(st):
             for k in keys:
                 d, lo, hi, stp = TUNE_SPACE[k]
                 direction = (last["dir"] if last and last["key"] == k else rs.choice([-1, 1]))
-                p[k] = min(hi, max(lo, p[k] + direction * stp))
+                p[k] = round(min(hi, max(lo, p[k] + direction * stp)), 3)
                 if p[k] != kept[k]:
                     changed[k] = (kept[k], p[k])
             if not changed:

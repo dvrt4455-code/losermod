@@ -14,8 +14,14 @@ object Tune {
     val DEFAULTS = mapOf(
         "wtap_ticks" to 2.0, "wtap_delay" to 0.0, "stap_ticks" to 2.0, "longwtap_ticks" to 5.0,
         "blockhit_ms" to 85.0, "jumpreset_delay" to 0.0, "back_strafe_switch" to 15.0,
-        "first_hit" to 1.0, "first_hit_gap" to 10.0, "first_hit_sprint" to 1.0
+        "first_hit" to 1.0, "first_hit_gap" to 10.0, "first_hit_sprint" to 1.0,
+        // Clip Style rod rhythm (ms gaps between rods, how long the rod is held, how close it still rods, and
+        // whether it rods while being hit: rods only when its own hurt time is below rod_hurt_max)
+        "rod_gap_far" to 360.0, "rod_gap_close" to 520.0, "rod_hold" to 70.0, "rod_back" to 70.0,
+        "rod_close_min" to 1.8, "rod_hurt_max" to 6.0
     )
+    /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
+    fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)
     private var params: Map<String, Double>? = null
 
     fun set(p: Map<String, Double>?) { params = p }
