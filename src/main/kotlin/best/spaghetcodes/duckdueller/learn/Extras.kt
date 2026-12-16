@@ -84,7 +84,8 @@ object Extras {
     private var sinceSelfHit = 99
     private var roddedTicks = 0          // their rod just got us: out of their line, rod back as they come in
     private var rodBackDone = false
-    private var meetDone = false         // one sidestep per rush
+    private var meetDone = false
+    private var rushFromRod = false      // the current rush is a rod-hit rush (an opening), not a step-in         // one sidestep per rush
     private var lastOpenerSeen = 0L
 
     fun reset() {
@@ -203,7 +204,7 @@ object Extras {
             // of those exchanges in the logs
             val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs
             if (traded) event("rod trade - even, no rush")
-            else { rushDelay = Tune.i("rodhit_delay"); event("rod hit -> rush") }
+            else { rushDelay = Tune.i("rodhit_delay"); rushFromRod = true; event("rod hit -> rush") }
         }
         // they hit back while we're on the way in (and we haven't reached them): stop the charge
         if ((rushDelay >= 0 || rushTicks > 0) && selfHit && dist > 3.4) {
@@ -290,14 +291,15 @@ object Extras {
                 event("rod back")
             }
         }
-        // ---- a rush with no anti-rush rod on it: don't run into it - stop, sidestep their line, swing as they arrive
-        val meetD = Tune.p("meet_dist") + Ping.extra()
+        // ---- a rush with no anti-rush rod on it: standing to "meet" it lost (they reach us on our screen well before
+        // we reach them). Step in diagonally off their line, sprinting and swinging, as they get to their reach.
+        val meetD = Plan.danger()
         if (!meetDone && arAt < 0 && opp.isSprinting && oppHeld.contains("sword") && closing >= Tune.p("ar_close") * 0.8 &&
-            dist in meetD..(meetD + 1.2) && !rushing() && Plan.phase != Plan.Phase.FIGHT) {
+            dist in (meetD - 0.6)..(meetD + 0.6) && !rushing() && Plan.phase == Plan.Phase.OPENER) {
             meetDone = true
-            if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 5 }
-            Plan.hold(8)
-            event("meet the rush: sidestep")
+            if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 4 }
+            rushTicks = 10; rushFromRod = false
+            event("meet the rush: step in")
         }
 
         // ---- rod dodge
@@ -329,7 +331,7 @@ object Extras {
         }
 
         // ---- the fight cycle (opener / entry / fight / reset)
-        Plan.tick(p, opp, dist, closing, oppHit, selfHit, rushing())
+        Plan.tick(p, opp, dist, closing, oppHit, selfHit, rushing() && rushFromRod)
 
         // ---- HUD text
         val r = Tactics.recorded

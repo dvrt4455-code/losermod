@@ -47,6 +47,13 @@ object Plan {
     private var spaceTicks = 0
     @Volatile private var spacingNow = false
     private var theirRodMissed = false
+    // ---- their real reach, as WE see it: the distance on our screen they hit us from with the sword (our delay +
+    // theirs + interpolation make it far more than 3). Kept per match (75th percentile of their hits), leaning on the
+    // session's value until there are a few. Everything that decides "how close is safe" uses this.
+    private val reachHits = ArrayList<Double>()
+    private var sessionReach = 4.2
+    @Volatile private var reachNow = 4.2
+    private var reachNoted = 0.0
     private var holdTicks = 0                          // don't walk forward (rodded / meeting a rush)
     @Volatile private var lastClosing = 0.0
     @Volatile private var lastOppSword = false
@@ -97,6 +104,8 @@ object Plan {
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
         theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
+        if (reachHits.size >= 3) sessionReach = sessionReach * 0.5 + reachNow * 0.5
+        reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -268,21 +277,30 @@ object Plan {
     /** OPENER: don't walk in past the holding distance (they can come to us). Also any phase for a moment after their
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
     fun holdOff(dist: Float) = (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < Tune.p("opener_hold") + Ping.extra() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)
+        dist < holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
+    /** how far away they can hit us from, on our screen */
+    fun theirReach() = reachNow
+    /** inside this they can hit us and we can't hit them: never stand or rod here */
+    fun danger() = reachNow + Tune.p("reach_margin")
+    /** where the opener holds: out of their reach, at least the usual hold distance */
+    private fun holdDist() = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
     /** RESET: step back out. */
     /** opener spacing: they walk in before anything opened up -> give ground (diagonally, rodding) to keep them at
      *  rod range, for up to ~1.2 s. Never mid-exchange (backing off under a combo only ate hits, per the logs). */
     @Suppress("UNUSED_PARAMETER")
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
-    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= 5.5f) && !eating() && !swordComing(dist)   // the walk-in can still rod from range
+    fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() && !swordComing(dist)   // the walk-in can still rod from range
     /** They're walking in with a sword and would reach us before the rod's round trip (~6 ticks + our delay) is
      *  over: stay on the sword. In the logs a third of the HP lost was taken holding the rod like that. */
     fun swordComing(dist: Float): Boolean {
+        if (!lastOppSword) return false
+        // inside their reach (as they've shown it) the rod is a free hit for them, walking in or not
+        if (dist < danger()) return true
         val c = lastClosing
-        if (!lastOppSword || c < 0.06) return false
-        val roomTicks = (dist - 3.3 - Ping.extra()) / c
+        if (c < 0.06) return false
+        val roomTicks = (dist - danger()) / c
         return roomTicks < 6.0 + Ping.ticks()
     }
     /** rhythm rods: on everywhere (clips: hit, then rod) except while chasing someone our own hit just sent flying
@@ -298,7 +316,7 @@ object Plan {
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
-    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") +
+    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") + (if (Ping.known()) "  delay ~${Ping.ms}ms" else "") + "  their reach ~${"%.1f".format(java.util.Locale.ROOT, reachNow)}" +
         (entryReason?.let { r -> val s = entryScores["open:$r"]; if (s != null && s.n >= 3) "  [$r: ${"%+.1f".format(java.util.Locale.ROOT, s.mean())}]" else "" } ?: "")
 
     private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }
@@ -308,6 +326,21 @@ object Plan {
 
     fun tick(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppHit: Boolean, selfHit: Boolean, rushing: Boolean) {
         tickNo++
+        // their sword hit: where were they on our screen the tick before (after it, the knockback has moved us)
+        val prevDist = lastDist
+        val heldNow = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        if (selfHit && heldNow.contains("sword") && prevDist in 2.5..9.0) {
+            reachHits.add(prevDist)
+            if (reachHits.size > 20) reachHits.removeAt(0)
+            val s = reachHits.sorted()
+            val p75 = s[minOf(s.size - 1, (s.size * 3) / 4)]
+            val w = minOf(1.0, reachHits.size / 4.0)
+            reachNow = (p75 * w + sessionReach * (1 - w)).coerceIn(3.3, 7.5)
+            if (Math.abs(reachNow - reachNoted) >= 0.3) {
+                reachNoted = reachNow
+                Extras.note("they hit us from ~${"%.1f".format(java.util.Locale.ROOT, reachNow)} on our screen")
+            }
+        }
         since++
         lastTickAt = System.currentTimeMillis()
         if (opp.isSwingInProgress && opp.swingProgressInt <= 1) oppSwingAgo = 0 else oppSwingAgo++
@@ -368,6 +401,10 @@ object Plan {
                     // they're on the bow/rod - sword "pokes" from out there are our delay, walking in on those loses)
                     pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
                     !clean -> {}
+                    // inside their reach and they're still coming: backing up is slower than their walk, standing is
+                    // the worst (they hit, we can't). Step all the way in - our own movement shows on our screen at
+                    // once, theirs late. Scored like any opening, so it stops if it doesn't pay against them.
+                    oppItem.contains("sword") && dist < danger() && closing > 0.1 -> enter("inside their reach - step in", p, opp)
                     dist < 6.5 && turned -> enter("they turned", p, opp)
                     dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
                     dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
@@ -419,18 +456,17 @@ object Plan {
         }
 
         // ---- opener spacing: they're walking in without giving anything -> give ground, keep them at rod range
-        // Backs out between meet_dist (where it stops and stays on the sword to swing first) and the holding distance.
         // Only a real drop right behind stops it (any small step down used to block it all game).
         val wasSpacing = spacingNow
         spacingNow = false
-        val meetD = Tune.p("meet_dist") + Ping.extra()
+        // Back out while they walk in toward their reach, or whenever we're inside it and they aren't charging (a
+        // charge inside it is the step-in above). Only a real drop right behind stops it.
         val dropRightBehind = p.onGround && drop(p.posX - ux * 1.2, p.posY, p.posZ - uz * 1.2)
-        if (phase == Phase.OPENER && dist in meetD..(Tune.p("opener_hold") + Ping.extra() - 0.5) && closing > 0.05 && !selfHit &&
-            sinceTheirHit > 6 && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !eating()) {
+        val inReach = lastOppSword && dist < danger()
+        if (phase == Phase.OPENER && dist in 3.6..(holdDist() - 0.3) && (closing > 0.05 || inReach) && !(inReach && closing > 0.1) &&
+            !selfHit && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !eating()) {
             spacingNow = true; spaceTicks++
-            if (!wasSpacing) Extras.note("spacing: they walk in at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
-        } else if (wasSpacing && phase == Phase.OPENER && dist < meetD && lastOppSword) {
-            Extras.note("meet them: stay on the sword")
+            if (!wasSpacing) Extras.note("spacing: ${if (inReach) "inside their reach" else "they walk in"} at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
         }
 
         // ---- defensive gapple: low, backed out to a safe distance, they're not closing fast

@@ -744,6 +744,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "meet_dist": (4.0, 3.6, 4.8, 0.2),      # stop backing out here and stay on the sword to swing first
     "trade_window": (12, 6, 20, 2),         # ticks: our hit within this of theirs is a trade, not an opening
     "ping_space": (4.0, 0.0, 8.0, 1.0),     # extra blocks kept per second of measured delay (above ~60 ms)
+    "reach_margin": (0.5, 0.0, 1.5, 0.25),  # extra blocks kept outside the reach they have shown on our screen
     "rod_max": (10.0, 8.0, 12.0, 0.5),      # furthest it starts rodding (the clips rod as they come in)
     "rod_trip": (5.0, 4.0, 7.0, 0.5),       # ticks of closing allowed for during a rod (switch, cast, back)          # opener: ticks it may give ground when they walk in without an opening
     "rod_hold": (70, 40, 130, 15),          # ms the cast click is held
@@ -803,7 +804,7 @@ def tune_params(name):
 
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
-    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
+    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
