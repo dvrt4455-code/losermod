@@ -44,7 +44,7 @@ object Movement {
         if (!learnedControl) return
         val g = DuckDueller.mc.gameSettings
         KeyBinding.setKeyBindState(g.keyBindForward.keyCode, fwd)
-        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, back)
+        KeyBinding.setKeyBindState(g.keyBindBack.keyCode, back && !backBlocked())
         KeyBinding.setKeyBindState(g.keyBindLeft.keyCode, l)
         KeyBinding.setKeyBindState(g.keyBindRight.keyCode, r)
         KeyBinding.setKeyBindState(g.keyBindJump.keyCode, jump)
@@ -65,7 +65,29 @@ object Movement {
         }
     }
 
+    // With the sword out: backing out is fine for a moment (an S-tap, a step out after a hit), never for seconds
+    // while swinging at air. After ~0.55 s of S with the sword it's let go and held off for a while.
+    private var backSince = 0L
+    @Volatile private var backBlockUntil = 0L
+    private fun swordOut() = DuckDueller.mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true
+    fun backBlocked() = System.currentTimeMillis() < backBlockUntil && swordOut()
+    /** every tick (Plan): watch how long S has been down with the sword out */
+    fun backWatch() {
+        val g = DuckDueller.mc.gameSettings
+        val now = System.currentTimeMillis()
+        if (g.keyBindBack.isKeyDown && swordOut()) {
+            if (backSince == 0L) backSince = now
+            if (now - backSince > 550) {
+                backBlockUntil = now + 900
+                backward = false
+                KeyBinding.setKeyBindState(g.keyBindBack.keyCode, false)
+                backSince = 0L
+            }
+        } else backSince = 0L
+    }
+
     fun startBackward() {
+        if (backBlocked()) return
         if (DuckDueller.bot?.toggled() == true) {
             backward = true
             key(DuckDueller.mc.gameSettings.keyBindBack, true)

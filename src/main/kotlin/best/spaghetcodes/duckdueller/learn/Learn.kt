@@ -639,6 +639,7 @@ object Learn {
     private var hitsLanded = 0
     private var hitsTaken = 0
     private var matchModel = "none"
+    fun modelTag() = matchModel
     private var lastFlush = 0L
 
     private fun snapCsv(s: Snap) = "%.3f,%.3f,%.3f,%.2f,%.2f,%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%d,%.2f,%.2f,%.2f,%d,%d".format(java.util.Locale.ROOT,

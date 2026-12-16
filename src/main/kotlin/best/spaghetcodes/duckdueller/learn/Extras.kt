@@ -148,6 +148,32 @@ object Extras {
     }
     private var castDist = 0.0; private var castLat = 0.0; private var castAir = false; private var castGood = false
     private var castLatSigned = 0.0
+    // ---- where our rods land best (distance bands), so the spacing can lean toward it
+    private val bandEdges = doubleArrayOf(4.5, 6.0, 7.5, 9.0)
+    private val bandMid = doubleArrayOf(4.0, 5.25, 6.75, 8.25, 9.5)
+    private val bandHits = IntArray(5); private val bandCasts = IntArray(5)
+    private var bandsLoaded = false
+    private fun band(d: Double): Int { var i = 0; while (i < bandEdges.size && d >= bandEdges[i]) i++; return i }
+    private fun loadBands() {
+        if (bandsLoaded) return
+        bandsLoaded = true
+        try {
+            java.io.File(Learn.dir, "rod-casts.csv").readLines().drop(1).takeLast(800).forEach { l ->
+                val r = l.split(","); if (r.size >= 7) { val b = band(r[1].toDouble()); bandCasts[b]++; if (r[6] == "1") bandHits[b]++ }
+            }
+        } catch (e: Exception) { }
+    }
+    /** the distance our rods land best from (needs a few casts in a band), or null; never closer than 5 */
+    fun bestRodDist(): Double? {
+        loadBands()
+        var best = -1; var bestRate = 0.0
+        for (i in 1 until 5) {
+            if (bandCasts[i] < 8) continue
+            val rate = (bandHits[i] + 1.0) / (bandCasts[i] + 3.0)
+            if (rate > bestRate + 0.02) { bestRate = rate; best = i }
+        }
+        return if (best < 0) null else bandMid[best]
+    }
     private val latHist = ArrayList<Double>()          // their signed sideways speed, one per tick (for miss reasons)
     /** lead multiplier learned this match from how our rods miss: they turn before it lands -> lead less,
      *  they keep going and it lands behind them -> lead more */
@@ -173,9 +199,14 @@ object Extras {
             castDist, castLat, castAir, if (castGood) "good" else "strafing") + why)
         try {
             val f = java.io.File(Learn.dir, "rod-casts.csv")
-            if (!f.exists()) f.writeText("time,dist,side,air,good,ping,hit\n")
-            f.appendText("%d,%.2f,%.3f,%d,%d,%d,%d\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000, castDist, castLat,
-                if (castAir) 1 else 0, if (castGood) 1 else 0, Ping.ms, if (hit) 1 else 0))
+            if (!f.exists()) f.writeText("time,dist,side,air,good,ping,hit,model\n")
+            f.appendText("%d,%.2f,%.3f,%d,%d,%d,%d,%s\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000, castDist, castLat,
+                if (castAir) 1 else 0, if (castGood) 1 else 0, Ping.ms, if (hit) 1 else 0, Learn.modelTag().replace(",", ";")))
+        } catch (e: Exception) { }
+        try {
+            loadBands()
+            val b = band(castDist)
+            bandCasts[b]++; if (hit) bandHits[b]++
         } catch (e: Exception) { }
         for (o in arrayOf(matchOdds[pendingKind], sessionOdds[pendingKind])) { o.casts++; if (hit) o.hits++ }
         // keep the long-run numbers recent: halve them once they get large

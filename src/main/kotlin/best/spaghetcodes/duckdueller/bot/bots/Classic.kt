@@ -385,6 +385,17 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 1 -> { clear = false; randomStrafe = false; movePriority[1] += plan.edgePriority() }
             }
 
+            // aiming a rod: strafe the way they're strafing, so they barely move across our view while the hook flies
+            if (Mouse.rodAiming && mc.thePlayer.onGround) {
+                val o = opponent()!!
+                val yaw = Math.toRadians(mc.thePlayer.rotationYaw.toDouble())
+                val side = (o.posX - o.lastTickPosX) * -Math.cos(yaw) + (o.posZ - o.lastTickPosZ) * -Math.sin(yaw)   // + = to our right (D)
+                if (Math.abs(side) > 0.05) {
+                    clear = false; randomStrafe = false
+                    if (side > 0) movePriority[1] += 11 else movePriority[0] += 11
+                }
+            }
+
             // their rod flying at us: step out of its line (Extras, tuned)
             when (best.spaghetcodes.duckdueller.learn.Extras.dodge()) {
                 -1 -> { clear = false; randomStrafe = false; movePriority[0] += 12 }

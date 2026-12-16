@@ -340,7 +340,12 @@ object Plan {
     /** they've stepped inside their reach while our rod is still coming out: back to the sword */
     fun cancelRodNow(dist: Double) = mayCancelRod() && dist < danger() && lastClosing > 0.03 && !lastOppItem.contains("bow")
     /** where the opener holds: out of their reach, at least the usual hold distance */
-    private fun holdDist() = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
+    private fun holdDist(): Double {
+        val base = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
+        // lean toward the distance our rods land best from (half way), never into their reach
+        val best = Extras.bestRodDist() ?: return base
+        return maxOf(danger() + 0.8, (base + best) / 2.0).coerceAtMost(9.5)
+    }
     /** RESET: step back out. */
     /** opener spacing: they walk in before anything opened up -> give ground (diagonally, rodding) to keep them at
      *  rod range, for up to ~1.2 s. Never mid-exchange (backing off under a combo only ate hits, per the logs). */
@@ -403,6 +408,7 @@ object Plan {
 
     fun tick(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppHit: Boolean, selfHit: Boolean, rushing: Boolean) {
         tickNo++
+        Movement.backWatch()
         // their sword hit: where were they on our screen the tick before (after it, the knockback has moved us)
         val prevDist = lastDist
         val heldNow = opp.heldItem?.unlocalizedName?.lowercase() ?: ""

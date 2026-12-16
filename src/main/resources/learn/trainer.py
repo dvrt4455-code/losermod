@@ -878,6 +878,20 @@ def load_clip_profile():
         pass
 
 
+ROD_BETTER = 0.06     # a change whose rods land this much more often (share of casts) is kept without winning more
+
+
+def rod_rate(model, since):
+    """(landed, casts) of one setup's rods since a time, from rod-casts.csv"""
+    try:
+        with open(os.path.join(HERE, "rod-casts.csv")) as fh:
+            rows = [l.strip().split(",") for l in fh.readlines()[1:]]
+        sel = [r for r in rows if len(r) >= 8 and int(r[0]) >= since and r[7] == model.replace(",", ";")]
+        return sum(int(r[6]) for r in sel), len(sel)
+    except (OSError, ValueError):
+        return 0, 0
+
+
 def kept_rhythm(st, n=40):
     """(rods/s, rod share) of the kept setup over its recent games, or None"""
     try:
@@ -963,7 +977,7 @@ def rod_cast_report():
     try:
         with open(os.path.join(HERE, "rod-casts.csv")) as fh:
             rows = [l.strip().split(",") for l in fh.readlines()[1:]][-1500:]
-        rows = [(float(r[1]), float(r[2]), int(r[3]), int(r[4]), int(r[6])) for r in rows if len(r) == 7]
+        rows = [(float(r[1]), float(r[2]), int(r[3]), int(r[4]), int(r[6])) for r in rows if len(r) >= 7]
     except (OSError, ValueError):
         return []
     if len(rows) < 20:
@@ -1430,6 +1444,24 @@ def step(st):
                         log(f"{part} {name} plays closer to the clips ({gc:.2f} vs {gb:.2f} off) without winning less ({z:+.1f} SE): keeping it")
         except Exception as e:
             log(f"rod rhythm check failed: {e!r}")
+        # ...and a third way in: rods land clearly more often, without winning less or straying from the clips
+        try:
+            if not keep and z > CLIP_NOT_WORSE:
+                hc_, nc_ = rod_rate(tag(cand), since); hb_, nb_ = rod_rate(tag(st["kept"]), since)
+                if nc_ >= 40 and nb_ >= 40 and hc_ / nc_ > hb_ / nb_ + ROD_BETTER:
+                    keep = True
+                    log(f"{part} {name}: rods land {hc_ / nc_ * 100:.0f}% vs {hb_ / nb_ * 100:.0f}% without winning less ({z:+.1f} SE): keeping it")
+                    try:
+                        ps = [r for r in read_plan_stats(100000) if r[0] >= since]
+                        gc = rhythm_gap([r for r in ps if r[-1] == tag(cand).replace(",", ";")])
+                        gb = rhythm_gap([r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")])
+                        if gc is not None and gb is not None and gc > gb + 0.35:
+                            keep = False
+                            log(f"  ...but it strays from the clip rod rhythm ({gc:.2f} vs {gb:.2f} off): not keeping it")
+                    except Exception:
+                        pass
+        except Exception as e:
+            log(f"rod landing check failed: {e!r}")
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
                               "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M"),
                               "human": hc_mean, "vs_human": hb_mean})
