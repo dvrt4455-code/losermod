@@ -35,7 +35,7 @@ object Tune {
         "juke_early" to 2.0,
         // close-range rod moments (closer than the safe distance): after our hit knocks them back, when they aren't
         // holding a sword, when they're turned away, right after their rod hooks us
-        "rw_after_hit" to 1.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0
+        "rw_after_hit" to 1.0, "rw_after_ticks" to 5.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

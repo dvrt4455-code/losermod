@@ -219,13 +219,14 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val theirLookAtUs = (-Math.sin(oyaw) * -ux + Math.cos(oyaw) * -uz)       // 1 = looking straight at us
             val oppItem = op.heldItem?.unlocalizedName?.lowercase() ?: ""
             val rodded = op.fishEntity?.caughtEntity === mc.thePlayer
-            val closeWindow = distance in 2.8f..5.5f && (
-                // our hit just knocked them back and they're flying away: the rod lands while they can't answer
-                (T.i("rw_after_hit") == 1 && ticksSinceHit <= 8 && closing < -0.05 && distance >= 3.0f) ||
+            val closeWindow = distance in 2.4f..5.5f && (
+                // our hit just knocked them back and they're flying away: the rod lands while they're still in reach but
+                // being carried out of it (like the clips: hit, then rod straight away). Within a few ticks of our hit.
+                (T.i("rw_after_hit") == 1 && ticksSinceHit <= T.i("rw_after_ticks") && closing < -0.05) ||
                 // they're not holding a sword (rodding / bowing / eating): no hit coming back right away
-                (T.i("rw_not_sword") == 1 && !oppItem.contains("sword")) ||
+                (T.i("rw_not_sword") == 1 && !oppItem.contains("sword") && distance >= 2.8f) ||
                 // they're turned away from us
-                (T.i("rw_turned") == 1 && theirLookAtUs < 0.35) ||
+                (T.i("rw_turned") == 1 && theirLookAtUs < 0.35 && distance >= 2.8f) ||
                 // their rod just hooked us: rod them straight back
                 (T.i("rw_rodded_back") == 1 && rodded))
             val clipRod = clip && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
