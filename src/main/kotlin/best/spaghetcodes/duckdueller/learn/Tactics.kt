@@ -161,7 +161,7 @@ object Tactics {
         var off = 0
         var explored = 0
         for (i in 0 until 5) recorded[i] = -1
-        val itemOk = { a: Int -> when (a) { 1 -> dist in 3.0..14.0 && !hookOut; 2 -> dist > 5.0; else -> true } }
+        val itemOk = { a: Int -> when (a) { 1 -> dist in 3.0..14.0 && !hookOut; 2 -> dist > 9.0; else -> true } }
         val usualItem = if (botRod && itemOk(1)) 1 else 0
         for (hd in 0 until 5) {
             val n = HEADS[hd]

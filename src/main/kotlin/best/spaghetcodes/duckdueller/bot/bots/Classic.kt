@@ -217,10 +217,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
 
             // bow: the original's cases, plus running away / low hp out of sword range / bow duel (BowBrain)
-            val canShoot = distance > 5 && !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
+            // never in a close fight: not inside 9 blocks, not with a combo going, not within a second of landing a hit
+            val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 &&
+                !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
-            if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 3.5f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+            if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
                 if (canShoot) {
                     clear = true
                     useBow(distance, fun () {
@@ -274,6 +276,19 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     -1 -> movePriority[0] += 1
                     1 -> movePriority[1] += 1
                     else -> clear = true
+                }
+            }
+
+            // rodding: move the same way they strafe, so they stay steady on screen (like the clips); they're not
+            // strafing -> stand still for the cast. Arrow / rod / anti-rush dodges below still win.
+            if (Mouse.rodAiming || best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
+                val o = opponent()!!
+                val yawR = Math.toRadians(mc.thePlayer.rotationYaw.toDouble())
+                val lat = (o.posX - o.lastTickPosX) * -Math.cos(yawR) + (o.posZ - o.lastTickPosZ) * -Math.sin(yawR)
+                when {
+                    lat > 0.05 -> { clear = false; randomStrafe = false; movePriority[1] += 9 }
+                    lat < -0.05 -> { clear = false; randomStrafe = false; movePriority[0] += 9 }
+                    else -> { clear = true; randomStrafe = false }
                 }
             }
 
