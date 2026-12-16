@@ -320,6 +320,16 @@ object Mouse {
                 }
                 looseCorrecting = false
 
+                // Clip Style: smooth camera, ease a share of the way each tick and cap the turn, no snaps
+                if (DuckDueller.config?.clipStyle == true && !_runningAway && !_usingPotion) {
+                    val k = RandomUtils.randomDoubleInRange(0.35, 0.55).toFloat()
+                    val capH = minOf(maxRotH, 7f)
+                    val capV = minOf(maxRotV, 4f)
+                    DuckDueller.mc.thePlayer.rotationYaw += (dyaw * k).coerceIn(-capH, capH)
+                    DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + (dpitch * k).coerceIn(-capV, capV)).coerceIn(-90f, 90f)
+                    return
+                }
+
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
                         maxRotH

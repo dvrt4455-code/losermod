@@ -15,6 +15,8 @@ interface Rod {
 
     fun useRod() {
         if (ThrowMatch.active) return
+        // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
+        val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
@@ -24,7 +26,7 @@ interface Rod {
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () {
                 HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
-                val r = RandomUtils.randomIntInRange(100, 200)
+                val r = if (quick) RandomUtils.randomIntInRange(50, 90) else RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
                 TimeUtils.setTimeout(fun () {
                     Mouse.setUsingProjectile(false)
@@ -41,9 +43,9 @@ interface Rod {
                         if (StateManager.state == StateManager.States.PLAYING) {
                             Mouse.startLeftAC()
                         }
-                    }, RandomUtils.randomIntInRange(100, 150))
-                }, r + RandomUtils.randomIntInRange(250, 400))
-            }, RandomUtils.randomIntInRange(50, 90))
+                    }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
+                }, r + if (quick) RandomUtils.randomIntInRange(30, 110) else RandomUtils.randomIntInRange(250, 400))
+            }, if (quick) RandomUtils.randomIntInRange(30, 60) else RandomUtils.randomIntInRange(50, 90))
         }, RandomUtils.randomIntInRange(10, 30))
     }
 

@@ -87,6 +87,14 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
 
     @Property(
         type = PropertyType.SWITCH,
+        name = "Clip Style",
+        description = "Play like your clips (Classic): rod about twice a second, flick rod -> sword in ~0.2s, rod in the middle of sword trades too, and turn the camera smoothly instead of snapping.",
+        category = "Combat",
+    )
+    var clipStyle = true
+
+    @Property(
+        type = PropertyType.SWITCH,
         name = "Relaxed Far Aim",
         description = "When the opponent is far (and no bow is drawn), just look their general way and correct now and then, instead of locking on every tick.",
         category = "Combat",
