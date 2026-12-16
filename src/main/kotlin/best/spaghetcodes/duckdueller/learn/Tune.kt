@@ -49,7 +49,7 @@ object Tune {
         // close rods landing at least this often: no slow-down after a close miss (full rhythm). Someone walking in
         // without us landing anything gets a rod, not a step-in (1); their rod missing counts as an opening (0 = no)
         "rod_steady" to 1.0, "rush_max_dist" to 4.5, "rhythm_pause" to 0.0, "aggr_corner" to 1.0, "aggr_outreach" to 1.0, "aggr_whiff" to 1.0, "rod_fix_rate" to 0.3, "rod_close_ok" to 0.45, "walkin_rod" to 1.0, "entry_their_miss" to 0.0,
-        "press" to 1.0, "press_rod_ahead" to 1.0, "press_hp_ahead" to 3.0, "ground_rod_behind" to 1.0, "ground_hp_behind" to 4.0, "press_pin" to 1.0, "open_on" to 1.0, "open_margin" to 0.0
+        "press" to 1.0, "press_rod_ahead" to 1.0, "press_hp_ahead" to 3.0, "ground_rod_behind" to 1.0, "ground_hp_behind" to 4.0, "press_pin" to 1.0, "open_on" to 1.0, "open_margin" to 0.0, "init_miss_close" to 1.0, "init_miss_far" to 0.4, "init_fade_ms" to 1500.0, "init_give" to 0.8, "init_step" to 0.8
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

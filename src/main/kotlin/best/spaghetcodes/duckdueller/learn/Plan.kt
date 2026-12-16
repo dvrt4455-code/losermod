@@ -164,7 +164,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; oppRodTicks = 0; lastOffSwordTicks = 0; lastTurnedTicks = 0; openNoted.clear(); coverNow = false; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; initiative = 0.0; momentTicks = 0; oppRodTicks = 0; lastOffSwordTicks = 0; lastTurnedTicks = 0; openNoted.clear(); coverNow = false; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -321,6 +321,11 @@ object Plan {
     private fun pressDist() = maxOf(danger() + 0.4, 4.6)
     /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
     @Volatile var stance = "hold"; private set
+    /** short-term momentum: + our rods/hits land, they miss; - theirs land, we miss (a close miss most). Fades to 0 */
+    @Volatile var initiative = 0.0; private set
+    private var momentTicks = 0                     // giving a step of ground for a moment after a close miss
+    private var lastMissDist = 99.0
+    fun bumpInit(v: Double) { initiative = (initiative + v).coerceIn(-3.0, 3.0) }
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
     /** how far away they can hit us from, on our screen */
     fun theirReach() = reachNow
@@ -412,7 +417,7 @@ object Plan {
     fun closeRodsLanding() = Extras.rodChance(oppLateral) >= Tune.p("rod_close_ok")
     // ---- rod exchange: our rods that land minus theirs on us (recent ones count more). Behind = keep rodding
     @Volatile var rodScore = 0.0; private set
-    fun theirRodLanded() { rodScore = rodScore * 0.85 - 1.0; Extras.note("their rod got us (rod score %+.1f)".format(java.util.Locale.ROOT, rodScore)) }
+    fun theirRodLanded() { rodScore = rodScore * 0.85 - 1.0; bumpInit(-1.0); Extras.note("their rod got us (rod score %+.1f)".format(java.util.Locale.ROOT, rodScore)) }
     fun rodAhead() = rodScore >= 0.0
     // ---- someone walks in without us having landed anything: rod them (Extras throws it), don't step in
     @Volatile private var rodRequestAt = 0L
@@ -440,12 +445,15 @@ object Plan {
     fun onRodResult(hit: Boolean, dist: Double) {
         if (hit) {
             missStreak = 0
+            bumpInit(1.0)
             rodScore = rodScore * 0.85 + 1.0
             // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
             if (dist <= Tune.p("rush_max_dist") + 0.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
             return
         }
         if (dist < 7.0) missStreak++
+        lastMissDist = lastDist
+        bumpInit(-(if (lastDist < danger() + 1.0) Tune.p("init_miss_close") else Tune.p("init_miss_far")))
         // a miss up close: they know the sword is away for a moment and walk in. Sword up, watch them
         if (dist < 7.0 && (lastOppSword || lastClosing > 0.05)) {
             noRodUntil = System.currentTimeMillis() + 450 + Ping.ms
@@ -703,13 +711,33 @@ object Plan {
         val behind = rodScore < -Tune.p("ground_rod_behind") || -hpDiff >= Tune.p("ground_hp_behind") || outreached() ||
             (taken >= 2 && sinceTheirHit < 40)
         val ahead = Tune.i("press") == 1 && !behind && (rodScore >= Tune.p("press_rod_ahead") || hpDiff >= Tune.p("press_hp_ahead") || closing < -0.08)
-        val newStance = if (behind) "give" else if (ahead) "press" else "hold"
+        // momentum this tick: hits both ways, their misses; then fade toward 0
+        if (oppHit) bumpInit(1.0)
+        if (selfHit) bumpInit(-1.0)
+        if (theirRodMissed) bumpInit(0.5)
+        if (whiffAgo == 0) bumpInit(0.4)
+        initiative *= (1.0 - 50.0 / Tune.p("init_fade_ms")).coerceIn(0.5, 1.0)
+        // a close miss (or anything that swung it hard their way) with them on the sword, facing us, in reach + 1:
+        // a step or two of ground for that moment
+        val theirMoment = initiative <= -Tune.p("init_give") && dist < danger() + 1.0 && oppItem.contains("sword") && theirLook > 0.5
+        if (theirMoment && momentTicks == 0 && stance != "moment") momentTicks = 8
+        if (momentTicks > 0) momentTicks--
+        val newStance = when {
+            momentTicks > 0 && !behind -> "moment"
+            behind -> "give"
+            ahead && initiative >= 0.0 -> "press"
+            !ahead && initiative >= Tune.p("init_step") -> "press"          // they just missed: take a step
+            else -> "hold"
+        }
         if (newStance != stance) {
+            val was = stance
             stance = newStance
             Extras.note(when (newStance) {
+                "moment" -> "missed close - give ground for a moment"
                 "give" -> "giving ground - " + when { rodScore < -Tune.p("ground_rod_behind") -> "behind on rods"; -hpDiff >= Tune.p("ground_hp_behind") -> "behind on hp"; outreached() -> "out-reached"; else -> "ate a combo" }
-                "press" -> "pressing - " + when { rodScore >= Tune.p("press_rod_ahead") -> "ahead on rods"; hpDiff >= Tune.p("press_hp_ahead") -> "ahead on hp"; else -> "they back off" }
-                else -> "holding ground"
+                "press" -> (if (was == "moment" || was == "hold" && ahead) "got the ground back - pressing" else "pressing") + " - " + when {
+                    !ahead -> "they missed, take a step"; rodScore >= Tune.p("press_rod_ahead") -> "ahead on rods"; hpDiff >= Tune.p("press_hp_ahead") -> "ahead on hp"; else -> "they back off" }
+                else -> if (ahead && initiative < 0.0) "missed - hold (initiative %.1f)".format(java.util.Locale.ROOT, initiative) else "holding ground"
             })
         }
         // pressed them against a wall / edge: that's an opening
@@ -732,6 +760,8 @@ object Plan {
             spacingNow = true; spaceTicks++
             if (!wasSpacing) Extras.note("spacing: ${if (inReach) "inside their reach" else "they walk in"} at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
         }
+
+        if (stance == "moment" && (phase == Phase.OPENER || phase == Phase.RESET) && !wallBehind && !dropRightBehind && !eating()) spacingNow = true
 
         // ---- commit: never a sword held up at 4-6.5 blocks with nothing happening (it looked lost: no rod, no hit).
         // Within ~0.25 s: they really come -> sword fight (nothing to do here); they're open -> jump in; otherwise rod
