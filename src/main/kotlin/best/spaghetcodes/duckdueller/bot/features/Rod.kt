@@ -8,13 +8,20 @@ import best.spaghetcodes.duckdueller.utils.RandomUtils
 import best.spaghetcodes.duckdueller.utils.TimeUtils
 import net.minecraft.client.Minecraft
 
+/** One rod at a time: a new rod waits until the last one is back on the sword (else its swap-back lands mid-cast). */
+object RodState {
+    @Volatile var busySince = 0L
+    fun busy() = busySince != 0L && System.currentTimeMillis() - busySince < 1500
+}
+
 interface Rod {
 
     private val mc_: Minecraft
         get() = Minecraft.getMinecraft()
 
     fun useRod() {
-        if (ThrowMatch.active) return
+        if (ThrowMatch.active || RodState.busy()) return
+        RodState.busySince = System.currentTimeMillis()
         // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
         val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
         Mouse.stopLeftAC()
@@ -25,6 +32,16 @@ interface Rod {
             Inventory.setInvItem("rod")
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () {
+                // never right-click anything but the rod (that's the sword block / wrong-item click)
+                val held = mc_.thePlayer?.heldItem?.unlocalizedName?.lowercase() ?: ""
+                if (!held.contains("fishing")) {
+                    Mouse.setUsingProjectile(false)
+                    Mouse.rodAiming = false
+                    Inventory.setInvItem("sword")
+                    RodState.busySince = 0L
+                    if (StateManager.state == StateManager.States.PLAYING) Mouse.startLeftAC()
+                    return
+                }
                 HumanCheck.rodCast(mc_.thePlayer, Mouse.aimError, false)
                 val r = if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_hold", 0.25) else RandomUtils.randomIntInRange(100, 200)
                 Mouse.rClick(r)
@@ -39,13 +56,14 @@ interface Rod {
                         Inventory.setInvItem("sword")
                         HumanCheck.rodBack()
                     }
+                    RodState.busySince = 0L
                     TimeUtils.setTimeout(fun () {
                         if (StateManager.state == StateManager.States.PLAYING) {
                             Mouse.startLeftAC()
                         }
                     }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
                 }, r + if (quick) best.spaghetcodes.duckdueller.learn.Tune.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400))
-            }, if (quick) RandomUtils.randomIntInRange(30, 60) else RandomUtils.randomIntInRange(50, 90))
+            }, if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
         }, RandomUtils.randomIntInRange(10, 30))
     }
 

@@ -205,7 +205,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val clipRod = clip && distance in T.p("rod_close_min")..8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max")
             if ((rodNow && distance > 2.5 || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
-                if (!Mouse.isUsingProjectile()) {
+                if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
                     nextClipRodAt = System.currentTimeMillis() + if (distance > 4) T.jit("rod_gap_far", 0.25) else T.jit("rod_gap_close", 0.25)
