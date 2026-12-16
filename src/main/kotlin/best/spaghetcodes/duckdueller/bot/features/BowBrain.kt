@@ -41,6 +41,12 @@ object BowBrain {
     private var dodgeDir = 0
     private var dodgeUntil = 0L
     private val dodged = HashSet<Int>()
+    /** an arrow is about to hit us (Classic drops its own draw: drawing slows you to a crawl, no dodge possible) */
+    @Volatile var arrowIncoming = false; private set
+    // zig-zag while they draw: direction changes at uneven intervals, so they can't lead the shot
+    private var zigDir = 0
+    private var zigFlipTick = -1
+    var arrowsSeen = 0; private set
 
     fun newMatch() {
         drawStartTick = -1
@@ -50,6 +56,7 @@ object BowBrain {
         dodgeDir = 0
         dodgeUntil = 0L
         dodged.clear()
+        arrowIncoming = false; zigDir = 0; zigFlipTick = -1; arrowsSeen = 0
         drawLengths.clear()
         wasDrawing = false
         drawBegan = -1
@@ -93,6 +100,8 @@ object BowBrain {
         return null
     }
 
+    fun drawingAtUs(opp: EntityPlayer) = holdsBow(opp) && opp.isUsingItem
+
     private fun holdsBow(p: EntityPlayer): Boolean =
         p.heldItem != null && p.heldItem.unlocalizedName.lowercase().contains("bow")
 
@@ -110,15 +119,20 @@ object BowBrain {
 
         // 1) an arrow of theirs that's going to hit us
         val world = DuckDueller.mc.theWorld
+        arrowIncoming = false
         if (world != null) {
             for (e in world.loadedEntityList) {
-                if (e !is EntityArrow || e.shootingEntity != opp) continue
-                if (dodged.contains(e.entityId)) continue
+                if (e !is EntityArrow) continue
+                // theirs: the server names the shooter, or (if that didn't come through) it was born next to them
+                val theirs = e.shootingEntity === opp || (e.shootingEntity == null && e.ticksExisted < 4 && e.getDistanceToEntity(opp) < 3.5f)
+                if (!theirs || dodged.contains(e.entityId)) continue
                 val speed = sqrt(e.motionX * e.motionX + e.motionY * e.motionY + e.motionZ * e.motionZ)
                 if (speed < 0.3) continue // stuck in the ground / spent
                 val hitIn = ticksUntilHit(e, me) ?: continue
-                if (hitIn < 2) continue // too late to do anything
+                if (hitIn < 1) continue // too late to do anything
                 dodged.add(e.entityId)
+                arrowsSeen++
+                arrowIncoming = true
                 // try both sides (strafe ~0.2 blocks/tick): take the one it misses us on, by the most; never into a
                 // wall or off an edge. Neither escapes: the side that buys the most time (it may graze past)
                 val r = rightVec(me)
@@ -173,7 +187,19 @@ object BowBrain {
                 nextJukeTick = t + RandomUtils.randomIntInRange(7, 15)
             }
             if (now < jukeUntil && jukeDir != 0) return jukeDir
+            // between jukes: keep changing direction at uneven intervals (a steady strafe is easy to lead)
+            if (zigFlipTick < 0 || t >= zigFlipTick) {
+                zigDir = when {
+                    zigDir == 0 -> if (current != 0) current else if (RandomUtils.randomBool()) 1 else -1
+                    else -> -zigDir
+                }
+                val r = rightVec(me)
+                if (blocked(me, r[0] * zigDir, r[1] * zigDir)) zigDir = -zigDir
+                zigFlipTick = t + RandomUtils.randomIntInRange(5, 13)
+            }
+            return zigDir
         } else {
+            zigFlipTick = -1
             drawStartTick = -1
             if (now >= jukeUntil) jukeDir = 0
             if (now < jukeUntil && jukeDir != 0) return jukeDir
@@ -204,7 +230,7 @@ object BowBrain {
             val ez = me.posZ + mvz * t
             val dx = x - ex
             val dz = z - ez
-            if (dx * dx + dz * dz < 0.75 * 0.75 && y > me.posY - 0.2 && y < me.posY + 2.0) return t
+            if (dx * dx + dz * dz < 0.9 * 0.9 && y > me.posY - 0.3 && y < me.posY + 2.1) return t
             if (y < me.posY - 6) return null
         }
         return null

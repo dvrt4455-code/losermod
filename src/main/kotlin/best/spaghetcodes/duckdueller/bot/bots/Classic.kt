@@ -280,7 +280,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
             val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
                 !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.learn.Plan.eating() &&
-                best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.OPENER && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
+                best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.OPENER &&
+                !(BowBrain.drawingAtUs(opponent()!!) && distance < 25f) && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
             if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f)) {
@@ -353,12 +354,17 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 }
             }
 
-            // arrows: dodge one that's going to hit, and juke around when they let go of a draw (BowBrain)
+            // arrows: dodge one that's going to hit, zig-zag while they draw, juke when they let go (BowBrain)
             if (distance > 4) {
                 val cur = if (Movement.left()) -1 else if (Movement.right()) 1 else 0
                 when (BowBrain.dodge(mc.thePlayer, opponent()!!, cur)) {
                     -1 -> { clear = false; randomStrafe = false; movePriority[0] += 10 }
                     1 -> { clear = false; randomStrafe = false; movePriority[1] += 10 }
+                }
+                // drawing our own bow slows us to a crawl: an arrow on its way in -> drop the draw and get out of the way
+                if (BowBrain.arrowIncoming && Mouse.isUsingProjectile() &&
+                    mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
+                    cancelBow()
                 }
             }
 

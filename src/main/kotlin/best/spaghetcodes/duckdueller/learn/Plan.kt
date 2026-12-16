@@ -35,6 +35,27 @@ object Plan {
     @Volatile var openerAt = 0L; private set
     private var holdSince = -1                         // tick the opener stopped rodding (-1 = still rodding)
     @Volatile var eatingUntil = 0L; private set
+    private var sinceTheirHit = 99
+
+    // ---- learning which entries pay: every exchange is scored (their HP lost - ours, from the entry until we're
+    // apart again), per kind of opening and jump-crit vs ground entry. Saved across restarts (old results fade), and
+    // per opponent this match. An opening that keeps losing stops counting as one; the crit stops if it loses to
+    // ground entries.
+    private class Score { var sum = 0.0; var n = 0.0; fun mean() = if (n > 0) sum / n else 0.0
+        fun add(v: Double) { sum = sum * 0.97 + v; n = n * 0.97 + 1 } }
+    private val entryScores = HashMap<String, Score>()
+    private val matchEntryLosses = HashMap<String, Int>()
+    private var entryReason: String? = null
+    private var entryCrit = false
+    private var entryMyHp = 0f
+    private var entryOppHp = 0f
+    private var scoresLoaded = false
+    private val scoresFile get() = java.io.File(Learn.dir, "entry-scores.txt")
+    // HP lost / taken per phase this match (written to plan-stats.csv for the trainer)
+    private val takenBy = DoubleArray(4)
+    private val dealtBy = DoubleArray(4)
+    private var lastMyHp = -1f
+    private var lastOppHp = -1f
     private var lastGap = 0L
     var critTries = 0; private set
     var critHits = 0; private set
@@ -43,12 +64,84 @@ object Plan {
         phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
+        sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
+        java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
+    }
+
+    private fun loadScores() {
+        if (scoresLoaded) return
+        scoresLoaded = true
+        try {
+            scoresFile.readLines().forEach { l ->
+                val s = l.split("\t"); if (s.size == 3) entryScores[s[0]] = Score().also { it.sum = s[1].toDouble(); it.n = s[2].toDouble() }
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun saveScores() {
+        try { scoresFile.parentFile?.mkdirs(); scoresFile.writeText(entryScores.entries.joinToString("\n") { "${it.key}\t${it.value.sum}\t${it.value.n}" }) } catch (e: Exception) { }
+    }
+
+    private fun score(k: String) = entryScores.getOrPut(k) { Score() }
+
+    /** Is this kind of opening still worth going in on? (learned; the rod landing always is) */
+    private fun openingOk(reason: String): Boolean {
+        loadScores()
+        if (reason == "rod landed") return true
+        if ((matchEntryLosses[reason] ?: 0) >= 2) return false            // lost twice on it vs this player
+        val s = score("open:$reason")
+        return s.n < 6 || s.mean() > -1.0
+    }
+
+    /** jump crit entries vs ground entries: keep jumping only while it isn't clearly worse */
+    private fun critOk(): Boolean {
+        loadScores()
+        val c = score("crit"); val g = score("ground")
+        return c.n < 6 || g.n < 6 || c.mean() >= g.mean() - 1.0
+    }
+
+    private fun closeExchange(myHp: Float, oppHp: Float) {
+        val r = entryReason ?: return
+        entryReason = null
+        val v = (entryOppHp - oppHp) - (entryMyHp - myHp).toDouble()
+        score("open:$r").add(v)
+        score(if (entryCrit) "crit" else "ground").add(v)
+        if (v < 0) matchEntryLosses[r] = (matchEntryLosses[r] ?: 0) + 1
+        Extras.note("exchange ($r${if (entryCrit) ", crit" else ""}): ${if (v >= 0) "+" else ""}${"%.0f".format(java.util.Locale.ROOT, v)} hp")
+        saveScores()
+    }
+
+    /** end of the match: one line for the trainer (where the HP went) */
+    fun matchEnd(won: Boolean?) {
+        if (lastMyHp < 0) return   // not a classic match with the plan running
+        // last seen health (at the end the player may already be respawned)
+        if (lastMyHp >= 0 && lastOppHp >= 0) closeExchange(if (won == false) 0f else lastMyHp, if (won == true) 0f else lastOppHp)
+        val line = "%d,%s,%s,%d,%d,%d\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000,
+            when (won) { true -> "1"; false -> "0"; null -> "" },
+            (0 until 4).joinToString(",") { "%.0f,%.0f".format(java.util.Locale.ROOT, takenBy[it], dealtBy[it]) },
+            critTries, critHits, best.spaghetcodes.duckdueller.bot.features.BowBrain.arrowsSeen)
+        try {
+            val f = java.io.File(Learn.dir, "plan-stats.csv")
+            if (!f.exists()) f.writeText("time,won,opener_taken,opener_dealt,entry_taken,entry_dealt,fight_taken,fight_dealt,reset_taken,reset_dealt,crit_tries,crit_hits,arrows_dodged\n")
+            f.appendText(line)
+        } catch (e: Exception) { }
+    }
+
+    /** go in on an opening, if this kind still pays */
+    private fun enter(why: String, p: EntityPlayer, opp: EntityPlayer) {
+        if (!openingOk(why)) return
+        go(Phase.ENTRY, why)
+        entryReason = why; entryCrit = false; entryMyHp = p.health; entryOppHp = opp.health
     }
 
     private fun go(p: Phase, why: String) {
         if (phase == p) return
         phase = p; since = 0; farTicks = 0
-        if (p == Phase.OPENER) { rods = 0; holdSince = -1; openerAt = System.currentTimeMillis() }
+        if (p == Phase.OPENER) {
+            rods = 0; holdSince = -1; openerAt = System.currentTimeMillis()
+            val me = best.spaghetcodes.duckdueller.DuckDueller.mc.thePlayer
+            if (me != null && lastOppHp >= 0) closeExchange(me.health, lastOppHp)
+        }
         if (p != Phase.ENTRY) endCrit()
         Extras.note("${p.name.lowercase()}: $why")
     }
@@ -73,7 +166,8 @@ object Plan {
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
-    } + if (critTries > 0) "  crits $critHits/$critTries" else ""
+    } + (if (critTries > 0) "  crits $critHits/$critTries" else "") +
+        (entryReason?.let { r -> val s = entryScores["open:$r"]; if (s != null && s.n >= 3) "  [$r: ${"%+.1f".format(java.util.Locale.ROOT, s.mean())}]" else "" } ?: "")
 
     private fun hasGap(p: EntityPlayer) = (0..8).any { p.inventory.getStackInSlot(it)?.unlocalizedName?.lowercase()?.contains("applegold") == true }
 
@@ -84,7 +178,11 @@ object Plan {
         tickNo++
         since++
         if (opp.isSwingInProgress && opp.swingProgressInt <= 1) oppSwingAgo = 0 else oppSwingAgo++
-        sinceOurHit++
+        sinceOurHit++; sinceTheirHit++
+        if (lastMyHp >= 0 && p.health < lastMyHp) takenBy[phase.ordinal] += (lastMyHp - p.health).toDouble()
+        if (lastOppHp >= 0 && opp.health < lastOppHp) dealtBy[phase.ordinal] += (lastOppHp - opp.health).toDouble()
+        lastMyHp = p.health; lastOppHp = opp.health
+        if (selfHit) sinceTheirHit = 0
         if (oppHit) { taken = 0; dealt++; sinceOurHit = 0 }
         if (selfHit) { taken++; dealt = 0 }
 
@@ -109,16 +207,16 @@ object Plan {
                 if (dist > 9.0) since = 0                      // still far: the opener starts when it gets near
                 when {
                     dist < 3.6 -> go(Phase.FIGHT, "they came in")
-                    rushing -> go(Phase.ENTRY, "rod landed")
-                    dist < 6.5 && turned -> go(Phase.ENTRY, "they turned")
-                    dist < 6.5 && noSword && opp.fishEntity == null -> go(Phase.ENTRY, "they're off the sword")
-                    dist < 5.0 && oppSwingAgo in 1..3 && !selfHit -> go(Phase.ENTRY, "they whiffed")
-                    dist < 7.0 && opp.health <= Tune.p("low_hp") -> go(Phase.ENTRY, "they're low")
+                    rushing -> enter("rod landed", p, opp)
+                    dist < 6.5 && turned -> enter("they turned", p, opp)
+                    dist < 6.5 && noSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
+                    dist < 5.0 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
+                    dist < 7.0 && opp.health <= Tune.p("low_hp") -> enter("they're low", p, opp)
                     // standing off while they bow or rod us from range only loses health: take it to them
-                    selfHit && dist > 4.5 -> go(Phase.ENTRY, "they're poking us - go in")
-                    dist < 14.0 && oppItem.contains("bow") -> go(Phase.ENTRY, "they're on the bow")
+                    selfHit && dist > 4.5 -> enter("they're poking us - go in", p, opp)
+                    dist < 14.0 && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
                     // they step in toward us (walking, not the sprint rush the anti-rush rod handles): meet them
-                    dist < 4.6 && closing > 0.08 && !RodState.busy() -> go(Phase.ENTRY, "they stepped in")
+                    dist < 4.6 && closing > 0.08 && !RodState.busy() -> enter("they stepped in", p, opp)
                 }
                 // missed rods: after opener_rods with no hit, stop rodding and wait; re-arm after opener_ms
                 if (phase == Phase.OPENER) {
@@ -140,7 +238,9 @@ object Plan {
                 // the exchange is over the moment we come apart - unless it's our own hit sending them off (that's
                 // our combo: keep chasing). Then straight into the next opener, no waiting.
                 val ourCombo = sinceOurHit < 12
-                farTicks = if (dist > 4.5 || (dist > 3.8 && closing < -0.12)) farTicks + 1 else 0
+                // their hit just knocked us back: the rod is the answer as they chase in, so the opener starts closer
+                val knockedBack = sinceTheirHit < 8 && closing < -0.1 && dist > Tune.p("opener_dist_hit")
+                farTicks = if (dist > Tune.p("opener_dist") || (dist > 3.8 && closing < -0.12) || knockedBack) farTicks + 1 else 0
                 when {
                     taken >= need.coerceAtLeast(1) && dist < 5.0 -> go(Phase.RESET, "losing the trade")
                     farTicks >= 2 && !ourCombo -> go(Phase.OPENER, "separated")
@@ -181,13 +281,13 @@ object Plan {
         // and hold the swing until we're coming down. Only when they can't punish the jump right away.
         if (phase == Phase.ENTRY && Tune.i("crit_entry") == 1 && critJumpAt < 0 && p.onGround && !Movement.learnedControl &&
             !Mouse.isUsingProjectile() && !RodState.busy()) {
-            val safe = opp.hurtTime > 0 || turned || noSword || oppSwingAgo > 8
+            val safe = (opp.hurtTime > 0 || turned || noSword || oppSwingAgo > 8) && critOk()
             val ticksToReach = (dist - 3.2) / closing.coerceAtLeast(0.12)
             val lead = Tune.p("crit_lead")
             if (safe && dist > 3.2 && ticksToReach in (lead - 1.5)..(lead + 1.0)) {
                 Movement.startForward(); Movement.startSprinting()
                 Movement.startJumping()
-                critJumpAt = tickNo; critTries++; Mouse.critHold = true
+                critJumpAt = tickNo; critTries++; Mouse.critHold = true; entryCrit = true
                 Extras.note("jump crit in")
             }
         }

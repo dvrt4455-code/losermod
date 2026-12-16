@@ -748,7 +748,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "air_push": (1, 0, 1, 1),               # push in while they're in the air
     "opener_hold": (6.5, 5.0, 8.0, 0.5),    # opener: hold this distance instead of walking in
     "opener_rods": (3, 1, 5, 1),            # missed opener rods before it stops rodding and waits for an opening
-    "opener_ms": (1500, 800, 3000, 300),   # how long it waits before rodding again
+    "opener_ms": (1500, 800, 3000, 300),
+    "opener_dist": (4.5, 3.5, 5.5, 0.5),    # how far apart counts as the exchange being over
+    "opener_dist_hit": (3.5, 3.0, 4.5, 0.5),# ...when it's their hit that knocked us back (rod as they chase)   # how long it waits before rodding again
     "low_hp": (6, 4, 10, 1),                # they're this low: that's an opening, and press
     "def_gap": (1, 0, 1, 1),                # gapple when low and backed out (if the kit has them)
     "gap_hp": (10, 6, 14, 2),               # health to gapple at
@@ -791,6 +793,94 @@ def tune_params(name):
         return {k: v[0] for k, v in TUNE_SPACE.items()}
 
 
+# ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
+PHASE_KEYS = {
+    "opener": ["opener_hold", "opener_rods", "opener_ms", "rod_gap_far", "rod_lead", "rod_wait", "rod_aim_tol",
+               "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
+    "entry": ["crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
+    "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_gap_close", "rod_close_min",
+              "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
+              "rw_rodded_back", "air_lead", "cps", "rod_hurt_max"],
+    "reset": ["reset_hits", "escape_hits", "def_gap", "gap_hp"],
+}
+PLAN_STATS = os.path.join(HERE, "plan-stats.csv")
+
+
+def read_plan_stats(last=80):
+    rows = []
+    try:
+        with open(PLAN_STATS) as fh:
+            for line in fh:
+                p = line.strip().split(",")
+                if len(p) < 13 or p[0] == "time":
+                    continue
+                try:
+                    rows.append([float(x) if x != "" else float("nan") for x in p])
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return rows[-last:]
+
+
+def phase_losses(rows):
+    """net HP per phase (dealt - taken), summed over the rows"""
+    out = {}
+    for i, ph in enumerate(["opener", "entry", "fight", "reset"]):
+        taken = sum(r[2 + 2 * i] for r in rows)
+        dealt = sum(r[3 + 2 * i] for r in rows)
+        out[ph] = (taken, dealt)
+    return out
+
+
+def key_weights():
+    """keys of the phases losing the most HP get tried more often (1 = normal)"""
+    rows = read_plan_stats()
+    if len(rows) < 10:
+        return {}
+    pl = phase_losses(rows)
+    net_loss = {ph: max(0.0, t - d) for ph, (t, d) in pl.items()}
+    tot = sum(net_loss.values())
+    if tot <= 0:
+        return {}
+    w = {}
+    for ph, keys in PHASE_KEYS.items():
+        share = net_loss[ph] / tot
+        for k in keys:
+            for kk in TUNE_SPACE:
+                if kk == k or kk.startswith(k + "_") or kk.startswith(k):
+                    w[kk] = max(w.get(kk, 1.0), 1.0 + 4.0 * share)
+    return w
+
+
+def plan_report():
+    """lines for report.txt: where the HP goes, and how the jump crit is doing"""
+    rows = read_plan_stats(200)
+    if len(rows) < 3:
+        return []
+    pl = phase_losses(rows)
+    lines = ["", f"Where the HP goes (last {len(rows)} classic games, from plan-stats.csv):"]
+    for ph, (t, d) in pl.items():
+        lines.append(f"  {ph:7s} dealt {d:5.0f}  taken {t:5.0f}  net {d - t:+5.0f}")
+    worst = min(pl, key=lambda ph: pl[ph][1] - pl[ph][0])
+    lines.append(f"  -> the trainer is aiming its tries at: {worst}")
+    tries = sum(r[10] for r in rows); hits = sum(r[11] for r in rows)
+    if tries:
+        lines.append(f"  jump crits: {hits:.0f} landed of {tries:.0f} tried ({hits / tries * 100:.0f}%)")
+    lines.append(f"  arrows it saw coming and dodged: {sum(r[12] for r in rows):.0f}")
+    try:
+        with open(os.path.join(HERE, "entry-scores.txt")) as fh:
+            sc = [l.rstrip("\n").split("\t") for l in fh if l.count("\t") == 2]
+        lines.append("  exchanges by how it went in (avg HP swing, + = good):")
+        for k, s_, n_ in sorted(sc, key=lambda x: -float(x[2])):
+            n_ = float(n_)
+            if n_ >= 1:
+                lines.append(f"    {k:32s} {float(s_) / n_:+5.1f}  ({n_:.0f})")
+    except OSError:
+        pass
+    return lines
+
+
 def propose_tune(st):
     """The next timing change to try: the defaults first, then small changes to what's kept (a change that was kept
     before is likely to pay again in the same direction)."""
@@ -802,7 +892,16 @@ def propose_tune(st):
         changed = {}
         if st["kept"]["tune"] != "none":
             last = st.get("tune_last_good")
-            keys = [last["key"]] if last and rs.random() < 0.4 else rs.sample(list(TUNE_SPACE), rs.choice([1, 1, 2]))
+            if last and rs.random() < 0.4:
+                keys = [last["key"]]
+            else:
+                # aim the tries at where the HP is being lost (plan-stats.csv: opener / entry / fight / reset)
+                w = key_weights()
+                pool = list(TUNE_SPACE)
+                keys = []
+                for _ in range(rs.choice([1, 1, 2])):
+                    cand = [k for k in pool if k not in keys]
+                    keys.append(rs.choices(cand, weights=[w.get(k, 1.0) for k in cand])[0])
             for k in keys:
                 d, lo, hi, stp = TUNE_SPACE[k]
                 direction = (last["dir"] if last and last["key"] == k else rs.choice([-1, 1]))
@@ -1026,6 +1125,10 @@ def loss_report(matches, results):
     for k, (n_, w, sc) in sorted(by_tag.items(), key=lambda kv: -kv[1][0]):
         if n_ >= 5:
             lines.append(f"  {k}: {n_} games, {w / n_ * 100:.0f}% won, score {sc / n_:.3f}")
+    try:
+        lines += plan_report()
+    except Exception as e:
+        lines.append(f"(plan report failed: {e!r})")
     with open(os.path.join(HERE, "report.txt"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

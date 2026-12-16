@@ -679,6 +679,7 @@ object Learn {
 
     /** End of the match: who won. The file is renamed to .csv once complete (the trainer only reads those). */
     fun matchResult(botWon: Boolean?) {
+        try { Plan.matchEnd(botWon) } catch (_: Exception) {}
         val f = recFile ?: return
         recFile = null
         rows.append("#result,").append(when (botWon) { true -> "bot"; false -> "human"; null -> "unknown" }).append('\n')
