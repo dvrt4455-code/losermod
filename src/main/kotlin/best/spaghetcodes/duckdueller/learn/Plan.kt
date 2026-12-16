@@ -311,7 +311,9 @@ object Plan {
         turnedTicks = if (theirLook < 0.25) turnedTicks + 1 else 0
         val turned = turnedTicks >= 3
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
-        offSwordTicks = if (!oppItem.contains("sword")) offSwordTicks + 1 else 0
+        // off the sword = on the bow or eating/drinking. NOT the rod: rodders hold it most of the time, and walking
+        // into a rodder on that "opening" lost almost every exchange in the logs
+        offSwordTicks = if (!oppItem.contains("sword") && !oppItem.contains("fishing")) offSwordTicks + 1 else 0
         val noSword = !oppItem.contains("sword")
         val offSword = offSwordTicks >= 5                                // not just a quick rod flick
         if (selfHit && dist > 4.5) pokeTicks.add(tickNo)
@@ -346,7 +348,8 @@ object Plan {
                     dist < 6.5 && turned -> enter("they turned", p, opp)
                     dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
                     dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
-                    dist < 7.0 && opp.health <= Tune.p("low_hp") -> enter("they're low", p, opp)
+                    // they're low - but only an opening if we aren't lower (going in at 1 hp vs 3 lost it)
+                    dist < 7.0 && opp.health <= Tune.p("low_hp") && p.health >= opp.health -> enter("they're low", p, opp)
                     // standing off while they bow or rod us from range only loses health: take it to them
                     pokeTicks.size >= 2 && dist > 4.5 -> enter("they're poking us - go in", p, opp)
                     dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
