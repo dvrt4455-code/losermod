@@ -836,6 +836,12 @@ def load_state():
               "history": old.get("history", []), "judge": JUDGE_VERSION}
     for p in PARTS:
         st["kept"].setdefault(p, "none")
+    # never reuse a model's name (a lost or reset state.json would start counting from 1 again): the mod remembers
+    # models by name, so a new model under an old name could be mistaken for the old one
+    import re
+    used = [int(m.group(1)) for f in glob.glob(os.path.join(MODELS, "*.json"))
+            for m in [re.search(r"v(\d+)\.json$", f)] if m]
+    st["next_version"] = max([st.get("next_version", 1)] + [u + 1 for u in used])
     if st.get("judge", 1) < JUDGE_VERSION:
         # the old judge kept parts on lucky streaks: start again from hand-written with the strict one
         log("stricter judging: starting again from hand-written play (the models stay saved)")
