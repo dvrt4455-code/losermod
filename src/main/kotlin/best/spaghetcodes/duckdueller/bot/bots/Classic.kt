@@ -210,9 +210,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val uz = (op.posZ - mc.thePlayer.posZ) / distance.coerceAtLeast(0.1f)
             val closing = -(((op.posX - op.lastTickPosX) - (mc.thePlayer.posX - mc.thePlayer.lastTickPosX)) * ux +
                 ((op.posZ - op.lastTickPosZ) - (mc.thePlayer.posZ - mc.thePlayer.lastTickPosZ)) * uz)
-            val rodSafe = distance >= maxOf(T.p("rod_close_min"), 3.3 + closing.coerceAtLeast(0.0) * 6.5)
-            // ...and not while our combo is going up close (keep hitting instead)
-            val comboGoing = combo >= 1 && distance < 5f
+            // Clip rhythm, close trades included - the one exception is the rod that lost the hits in the logs: up close
+            // while they walk straight in (they reach us before the sword is back). Close is fine while they hold their
+            // ground, strafe or back off.
+            val rodSafe = distance >= T.p("rod_close_min") &&
+                (closing <= T.p("rod_close_closing") || distance >= 3.3 + closing * 6.5)
+            val comboGoing = false
             // Closer than that only in the moments a close rod pays (each one switched on/off by the trainer, which keeps
             // a setting only if it wins more): they can't hit us back in time, or the rod keeps our combo going.
             val oyaw = Math.toRadians(op.rotationYaw.toDouble())
@@ -235,7 +238,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + if (distance > 5) maxOf(300, T.jit("rod_gap_far", 0.25)) else maxOf(400, T.jit("rod_gap_close", 0.25))
+                    nextClipRodAt = System.currentTimeMillis() + if (distance > 4.5) maxOf(240, T.jit("rod_gap_far", 0.25)) else maxOf(300, T.jit("rod_gap_close", 0.25))
                 }
             }
 
