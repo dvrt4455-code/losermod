@@ -237,7 +237,9 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 (T.i("rw_turned") == 1 && theirLookAtUs < 0.35 && distance >= 2.8f) ||
                 // their rod just hooked us: rod them straight back
                 (T.i("rw_rodded_back") == 1 && rodded))
-            val clipRod = clip && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
+            val jumper = best.spaghetcodes.duckdueller.learn.Extras.airShare > 0.3
+            val waitForJump = jumper && op.onGround && distance < 7f && T.i("rod_jump_wait") == 1
+            val clipRod = clip && !waitForJump && (rodSafe && !comboGoing || closeWindow) && distance <= 8.5 && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
             if ((rodNow && (rodSafe && !comboGoing || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
@@ -266,7 +268,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
-            if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f) || (distance in 28.0..33.0 && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!))) {
+            if (bowNow || (EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!) && distance in 12f..30f)) {
                 if (canShoot) {
                     clear = true
                     useBow(distance, fun () {

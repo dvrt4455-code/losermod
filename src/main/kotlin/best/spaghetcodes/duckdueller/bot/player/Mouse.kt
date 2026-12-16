@@ -101,8 +101,13 @@ object Mouse {
             best.spaghetcodes.duckdueller.learn.Tune.p("rod_lead")
         // strafers turn around: lead only as far as they usually keep going one way (their typical run so far this
         // fight, minus how long this run has already lasted) - past that the lead would overshoot their switch
-        val left = (strafeRunAvg - strafeRunNow).coerceAtLeast(1.5)
-        ticks = minOf(ticks, left)
+        if (!o.onGround) {
+            // in the air there's next to no air control: their sideways path is locked until they land
+            ticks = minOf(ticks, ticksToLand(o) + 2.0)
+        } else {
+            val left = (strafeRunAvg - strafeRunNow).coerceAtLeast(1.5)
+            ticks = minOf(ticks, left)
+        }
         val now = Math.toDegrees(kotlin.math.atan2(dz, dx))
         val then = Math.toDegrees(kotlin.math.atan2(dz + vz * ticks, dx + vx * ticks))
         return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-25f, 25f)
@@ -140,6 +145,37 @@ object Mouse {
     }
 
     /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
+    /** Ticks until an airborne player is back down at the height they jumped from (jump physics). */
+    fun ticksToLand(o: net.minecraft.entity.Entity): Double {
+        var vy = (o.posY - o.lastTickPosY).coerceIn(-1.0, 0.6)
+        var dy = 0.0
+        for (t in 1..30) {
+            dy += vy; vy = (vy - 0.08) * 0.98
+            if (dy <= 0 && vy < 0) return t.toDouble()
+        }
+        return 30.0
+    }
+
+    /**
+     * Sword aim against someone in the air (strafe-jumpers): their sideways path is locked until they land, so aim a
+     * little ahead of where they're going (what we see is ~ping/2 old, plus the time our hit takes) instead of trailing.
+     */
+    private fun airLeadYaw(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 0f
+        val o = DuckDueller.bot?.opponent() ?: return 0f
+        if (o.onGround) return 0f
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        if (dx * dx + dz * dz > 36.0) return 0f
+        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val vx = (o.posX - o.lastTickPosX).coerceIn(-0.5, 0.5)
+        val vz = (o.posZ - o.lastTickPosZ).coerceIn(-0.5, 0.5)
+        val t = (1.0 + ping.coerceIn(0, 300) / 100.0).coerceAtMost(ticksToLand(o)) *
+            best.spaghetcodes.duckdueller.learn.Tune.p("air_lead")
+        val now = Math.toDegrees(kotlin.math.atan2(dz, dx))
+        val then = Math.toDegrees(kotlin.math.atan2(dz + vz * t, dx + vx * t))
+        return MathHelper.wrapAngleTo180_float((then - now).toFloat()).coerceIn(-12f, 12f)
+    }
+
     // ---- their strafing: positions of the last ticks, how long they keep going one way, how long this run has lasted
     private val strafeHist = ArrayList<DoubleArray>()
     @Volatile private var strafeRunAvg = 8.0
@@ -379,6 +415,9 @@ object Mouse {
                     }
                     rotations[1] = splashAim.toFloat()
                 }
+
+                // strafe-jumpers: lead their locked-in air path with the sword aim
+                if (!_runningAway && !_usingPotion && !_usingProjectile && !rodAiming) rotations[0] += airLeadYaw()
 
                 val lookRand = (DuckDueller.config?.lookRand ?: 0).toDouble()
                 var dyaw = ((rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()

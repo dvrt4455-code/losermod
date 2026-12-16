@@ -80,19 +80,48 @@ object Extras {
 
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
-        dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""
+        dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
         arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; lagbacks = 0; recent.clear()
-        matchOdds[0] = Odds(); matchOdds[1] = Odds(); pendingCast = -1
+        if (oddsLoaded) saveOdds()
+        matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1
     }
 
     fun rushing() = rushTicks > 0 || rushDelay >= 0
+
+    /** share of recent ticks the opponent spent in the air (strafe-jumpers ~0.4+) */
+    @Volatile var airShare = 0.0; private set
 
     // ---- how often our rods actually land (rods miss: a close rod is only worth it if it's likely to hit)
     // Two kinds of moment, since strafers are much harder to hook: them strafing hard, or not. Per opponent (this
     // match), leaning on the session-wide rate until there are a few casts against them.
     private class Odds { var hits = 0; var casts = 0 }
-    private val matchOdds = arrayOf(Odds(), Odds())
-    private val sessionOdds = arrayOf(Odds(), Odds())
+    private val matchOdds = arrayOf(Odds(), Odds(), Odds())
+    private val sessionOdds = arrayOf(Odds(), Odds(), Odds())
+    private var oddsLoaded = false
+    @Volatile private var lastAirborne = false
+    private val oddsFile get() = java.io.File(Learn.dir, "rod-odds.txt")
+
+    /** kind of moment: 0 steady, 1 strafing hard, 2 in the air (strafe-jumping) */
+    private fun kindOf(lateral: Double, airborne: Boolean) = if (airborne) 2 else if (lateral > 0.12) 1 else 0
+
+    private fun loadOdds() {
+        if (oddsLoaded) return
+        oddsLoaded = true
+        try {
+            val v = oddsFile.readText().trim().split(Regex("\\s+")).map { it.toInt() }
+            for (k in 0 until 3) if (v.size >= 2 * k + 2) {
+                // older numbers count for less as time goes on (cap), so it keeps adapting
+                sessionOdds[k].hits = minOf(v[2 * k], 200); sessionOdds[k].casts = minOf(v[2 * k + 1], 400)
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun saveOdds() {
+        try {
+            oddsFile.parentFile?.mkdirs()
+            oddsFile.writeText(sessionOdds.joinToString(" ") { "${it.hits} ${it.casts}" })
+        } catch (e: Exception) { }
+    }
     private var pendingCast = -1      // tick of the cast we're waiting to see land (-1 = none)
     private var pendingKind = 0
     @Volatile private var lastLateral = 0.0
@@ -100,20 +129,24 @@ object Extras {
     fun rodCast() {
         if (pendingCast >= 0) settle(false)
         pendingCast = tickNo
-        pendingKind = if (lastLateral > 0.12) 1 else 0
+        pendingKind = kindOf(lastLateral, lastAirborne)
     }
 
     private fun settle(hit: Boolean) {
         for (o in arrayOf(matchOdds[pendingKind], sessionOdds[pendingKind])) { o.casts++; if (hit) o.hits++ }
+        // keep the long-run numbers recent: halve them once they get large
+        val s = sessionOdds[pendingKind]
+        if (s.casts > 400) { s.casts /= 2; s.hits /= 2 }
         pendingCast = -1
     }
 
     /** Chance our next rod lands, against how they're moving right now. */
-    fun rodChance(lateral: Double): Double {
-        val k = if (lateral > 0.12) 1 else 0
+    fun rodChance(lateral: Double, airborne: Boolean = lastAirborne): Double {
+        loadOdds()
+        val k = kindOf(lateral, airborne)
         val s = sessionOdds[k]; val m = matchOdds[k]
-        // prior: what's been seen this session (weight 4), or a neutral guess before that
-        val prior = if (s.casts >= 6) (s.hits + 1.0) / (s.casts + 2.0) else if (k == 1) 0.4 else 0.55
+        // prior: what's been seen before (saved across restarts, weight 4), or a neutral guess before that
+        val prior = if (s.casts >= 6) (s.hits + 1.0) / (s.casts + 2.0) else when (k) { 1 -> 0.4; 2 -> 0.45; else -> 0.55 }
         return (m.hits + prior * 4.0) / (m.casts + 4.0)
     }
 
@@ -128,6 +161,16 @@ object Extras {
         // ---- did our rod land? (hit while the rod's still out / the hook has them, within ~0.6 s of the cast)
         val ovx0 = opp.posX - opp.lastTickPosX; val ovz0 = opp.posZ - opp.lastTickPosZ
         lastLateral = Math.abs(ovx0 * -(dz / dist.coerceAtLeast(0.1)) + ovz0 * (dx / dist.coerceAtLeast(0.1)))
+        lastAirborne = !opp.onGround
+        // how much of the time they're in the air (strafe-jumper?)
+        airShare = airShare * 0.97 + (if (opp.onGround) 0.0 else 0.03)
+
+        // ---- hit them in the air: an airborne player who gets hit flies further and lands later - push in
+        if (Tune.i("air_push") == 1 && !opp.onGround && dist in 3.0..5.0 && !Movement.learnedControl &&
+            !Mouse.isUsingProjectile() && !RodState.busy()) {
+            Movement.startForward()
+            if (p.onGround) Movement.startSprinting()
+        }
         if (pendingCast >= 0) {
             val holdingRod = p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true
             if (oppHit && (holdingRod || p.fishEntity?.caughtEntity === opp)) settle(true)
