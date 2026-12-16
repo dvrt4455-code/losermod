@@ -339,8 +339,8 @@ object Plan {
 
     /** OPENER: don't walk in past the holding distance (they can come to us). Also any phase for a moment after their
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
-    fun holdOff(dist: Float) = (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))
+    fun holdOff(dist: Float) = !following() && ((holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
+        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
     private fun pressDist() = maxOf(danger() + 0.4, 4.6)
     /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
@@ -351,6 +351,16 @@ object Plan {
     private var lastMissDist = 99.0
     fun bumpInit(v: Double) { initiative = (initiative + v).coerceIn(-3.0, 3.0) }
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
+    // ---- follow a landed rod in: from 5-7 blocks the landed rod can't be turned into a hit, so walk up behind it to
+    // ~4 and throw the close rod (that one leads into the sword combo). Stops if they hit us.
+    @Volatile private var followUntil = 0L
+    fun following() = System.currentTimeMillis() < followUntil
+    fun followIn(dist: Double): Boolean {
+        if (Tune.i("follow_in") != 1 || dist > 7.5 || eating()) return false
+        followUntil = System.currentTimeMillis() + 900
+        Extras.note("rod landed from %.1f - follow it in to %.1f, close rod".format(java.util.Locale.ROOT, dist, Tune.p("follow_dist")))
+        return true
+    }
     /** how far away they can hit us from, on our screen */
     fun theirReach() = reachNow
     /** inside this they can hit us and we can't hit them: never stand or rod here (more room vs a likely reach cheat) */
@@ -401,6 +411,10 @@ object Plan {
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
+        // walking a landed rod in: the next rod comes at ~4 (requested on arrival), not on the way
+        !following() &&
+        // no standing and rodding between the close-rod distance and their reach (they hit us there, with our delay)
+        !(Tune.i("no_mid_rod") == 1 && dist > Tune.p("follow_dist") + 0.6 && dist < danger()) &&
         // we're the open one (in the air going up, flinching) and they're in reach: cover, no new rod
         !(coverNow && dist < danger()) &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
@@ -798,6 +812,12 @@ object Plan {
 
         if (stance == "moment" && (phase == Phase.OPENER || phase == Phase.RESET) && !wallBehind && !dropRightBehind && !eating()) spacingNow = true
 
+        if (following()) {
+            if (selfHit) { followUntil = 0L; Extras.note("they hit us on the way in - stop the follow") }
+            else if (dist <= Tune.p("follow_dist") + 0.3) { followUntil = 0L; requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)) }
+            else spacingNow = false
+        }
+
         // ---- commit: never a sword held up at 4-6.5 blocks with nothing happening (it looked lost: no rod, no hit).
         // Within ~0.25 s: they really come -> sword fight (nothing to do here); they're open -> jump in; otherwise rod
         // (from inside their reach + 0.5: a step or two back first)
@@ -817,7 +837,7 @@ object Plan {
             val open = whiffAgo <= 3 || theirCastAgo <= 4 || turnedTicks >= 2
             when {
                 open && dist <= 4.8 && (phase == Phase.OPENER || phase == Phase.RESET) -> enter("sword up and they're open - jump in", p, opp)
-                dist < danger() + 0.5 && !wallBehind && !dropRightBehind -> {
+                !following() && dist < danger() + 0.5 && !wallBehind && !dropRightBehind -> {
                     commitBack = 6; Extras.note("sword up at %.1f inside their reach - step back, then rod".format(java.util.Locale.ROOT, dist)) }
                 else -> requestRod("sword up 0.25s, they didn't come - rod")
             }

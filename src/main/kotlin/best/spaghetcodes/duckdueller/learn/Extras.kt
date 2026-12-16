@@ -418,7 +418,7 @@ object Extras {
             if (traded) event("rod trade - even, no rush")
             // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
             // those pushes): the landed rod is free knockback, keep rodding
-            else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist))
+            else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) { if (!Plan.followIn(dist)) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist)) }
             else { rushDelay = Tune.i("rodhit_delay"); rushFromRod = true; event("rod hit -> rush") }
         }
         // they hit back while we're on the way in (and we haven't reached them): stop the charge
