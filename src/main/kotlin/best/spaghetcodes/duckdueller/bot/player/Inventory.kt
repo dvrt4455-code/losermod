@@ -7,6 +7,9 @@ object Inventory {
     /**
      * Sets the players current item to the item passed
      */
+    /** when the held slot last changed (a person can't switch twice in under ~80ms) */
+    @Volatile var lastSwitch = 0L
+
     fun setInvItem(item: String): Boolean {
         val _item = item.lowercase()
         if (DuckDueller.mc.thePlayer != null && DuckDueller.mc.thePlayer.inventory != null) {
@@ -15,6 +18,7 @@ object Inventory {
                 if (stack != null && stack.unlocalizedName.lowercase().contains(_item)) {
                     if (DuckDueller.mc.thePlayer.inventory.currentItem != i) {
                         best.spaghetcodes.duckdueller.bot.HumanCheck.switched(i, stack.unlocalizedName.removePrefix("item."))
+                        lastSwitch = System.currentTimeMillis()
                     }
                     DuckDueller.mc.thePlayer.inventory.currentItem = i
                     return true

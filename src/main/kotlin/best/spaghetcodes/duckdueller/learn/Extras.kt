@@ -154,7 +154,7 @@ object Extras {
         if (oppHit) hitsInARow = 0
         if (selfHit) hitsInARow++
         val need = Tune.i("escape_hits")
-        if (need in 2..5 && hitsInARow >= need && dist in 2.0..7.0 && !RodState.busy() && !Mouse.isUsingProjectile()) {
+        if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !RodState.busy() && !Mouse.isUsingProjectile()) {
             (DuckDueller.bot as? Rod)?.useRod()
             hitsInARow = 0
             event("combo escape rod")

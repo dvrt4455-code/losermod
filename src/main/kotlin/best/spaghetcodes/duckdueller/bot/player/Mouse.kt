@@ -176,8 +176,8 @@ object Mouse {
         val ep = rotations[1] - player.rotationPitch
         aimError = kotlin.math.sqrt((ey * ey + ep * ep).toDouble()).toFloat()
         // a bit above the original's top speed, so the gentler start/finish still gets there in time
-        var capH = maxRotH * 2.3f
-        var capV = maxRotV * 2.3f
+        var capH = maxRotH * 2.3f * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
+        var capV = maxRotV * 2.3f * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
         if (!rodAiming) {
             // coming back down after the cast: a bit slower
             capH *= 0.85f
@@ -456,26 +456,29 @@ object Mouse {
                 // Clip Style: smooth camera, ease a share of the way each tick and cap the turn, no snaps
                 if (DuckDueller.config?.clipStyle == true && !_runningAway && !_usingPotion) {
                     val k = RandomUtils.randomDoubleInRange(0.35, 0.55).toFloat()
-                    val capH = minOf(maxRotH, 7f)
-                    val capV = minOf(maxRotV, 4f)
+                    val capH = minOf(maxRotH, 7f) * RandomUtils.randomDoubleInRange(0.8, 1.15).toFloat()
+                    val capV = minOf(maxRotV, 4f) * RandomUtils.randomDoubleInRange(0.8, 1.15).toFloat()
                     DuckDueller.mc.thePlayer.rotationYaw += (dyaw * k).coerceIn(-capH, capH)
                     DuckDueller.mc.thePlayer.rotationPitch = (DuckDueller.mc.thePlayer.rotationPitch + (dpitch * k).coerceIn(-capV, capV)).coerceIn(-90f, 90f)
                     return
                 }
 
-                if (abs(dyaw) > maxRotH) {
+                // the top speed varies a little tick to tick (a turn pinned at one exact value looks like a cap)
+                val capYaw = maxRotH * RandomUtils.randomDoubleInRange(0.85, 1.1).toFloat()
+                val capPitch = maxRotV * RandomUtils.randomDoubleInRange(0.85, 1.1).toFloat()
+                if (abs(dyaw) > capYaw) {
                     dyaw = if (dyaw > 0) {
-                        maxRotH
+                        capYaw
                     } else {
-                        -maxRotH
+                        -capYaw
                     }
                 }
 
-                if (abs(dpitch) > maxRotV) {
+                if (abs(dpitch) > capPitch) {
                     dpitch = if (dpitch > 0) {
-                        maxRotV
+                        capPitch
                     } else {
-                        -maxRotV
+                        -capPitch
                     }
                 }
 

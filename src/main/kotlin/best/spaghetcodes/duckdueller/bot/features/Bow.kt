@@ -9,6 +9,14 @@ import best.spaghetcodes.duckdueller.utils.TimeUtils
 
 interface Bow {
 
+    /** They came close while we draw: let go of the draw by switching to the sword (no wasted shot), sword ready. */
+    fun cancelBow() {
+        Mouse.rClickUp()
+        Inventory.setInvItem("sword")
+        Mouse.setUsingProjectile(false)
+        if (StateManager.state == StateManager.States.PLAYING) Mouse.startLeftAC()
+    }
+
     fun useBow(distance: Float, cb: () -> Unit) {
         if (ThrowMatch.active) return
         Mouse.stopLeftAC()

@@ -33,7 +33,8 @@ interface Rod {
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () { castRod(quick, 0) },
                 if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
-        }, RandomUtils.randomIntInRange(10, 30))
+        }, maxOf(RandomUtils.randomIntInRange(10, 30).toLong(),
+            Inventory.lastSwitch + RandomUtils.randomIntInRange(80, 120) - System.currentTimeMillis()).toInt())
     }
 
     /**

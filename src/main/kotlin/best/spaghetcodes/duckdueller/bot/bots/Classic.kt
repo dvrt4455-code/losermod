@@ -216,9 +216,17 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 Movement.singleJump(RandomUtils.randomIntInRange(100, 150))
             }
 
+            // drawing the bow but they're coming in: drop it and fight (the clips never bow up close)
+            if (mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true && Mouse.isUsingProjectile() && distance < 8f) {
+                cancelBow()
+            }
+
             // bow: the original's cases, plus running away / low hp out of sword range / bow duel (BowBrain)
             // never in a close fight: not inside 9 blocks, not with a combo going, not within a second of landing a hit
-            val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 &&
+            // ...and not at someone running at us who'll be in sword range before the arrow is drawn
+            val o2 = opponent()!!
+            val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
+            val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
                 !Mouse.isUsingProjectile() && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)
