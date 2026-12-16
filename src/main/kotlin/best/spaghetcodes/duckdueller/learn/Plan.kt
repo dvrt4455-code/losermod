@@ -112,6 +112,49 @@ object Plan {
     var critTries = 0; private set
     var critHits = 0; private set
 
+    // ---- openings: how long they can't hit back vs how long we need to get there (lengths measured in play,
+    // averaged over everyone, kept in openings.txt)
+    private val openFile get() = java.io.File(Learn.dir, "openings.txt")
+    private val openLen = HashMap<String, Double>()
+    private var openLoaded = false
+    private var oppRodTicks = 0
+    private var lastOffSwordTicks = 0; private var lastTurnedTicks = 0
+    private var openNoted = HashSet<String>()
+    @Volatile private var selfOpen = false
+    @Volatile private var coverNow = false            // we're the open one: rod out, in the air, flinching
+    private fun loadOpen() {
+        if (openLoaded) return
+        openLoaded = true
+        openLen.putAll(mapOf("their rod" to 8.0, "off the sword" to 10.0, "turned" to 5.0))
+        try { if (openFile.exists()) openFile.readLines().forEach { l -> val t = l.split("\t"); if (t.size == 2) t[1].toDoubleOrNull()?.let { openLen[t[0]] = it } } } catch (e: Exception) { }
+    }
+    private fun learnOpen(kind: String, len: Int) {
+        if (len < 2 || len > 60) return
+        loadOpen()
+        openLen[kind] = (openLen[kind] ?: len.toDouble()) * 0.85 + len * 0.15
+        try { openFile.parentFile?.mkdirs(); openFile.writeText(openLen.entries.joinToString("\n") { "${it.key}\t${"%.2f".format(java.util.Locale.ROOT, it.value)}" }) } catch (e: Exception) { }
+    }
+    /** ticks we need to land a hit from here: walk the gap to our swing range (+ our delay seeing it) */
+    private fun arriveTicks(dist: Double) = Math.ceil(maxOf(0.0, dist - Tune.p("swing_dist")) / 0.28) + Ping.ticks() + 1
+    /** the best opening right now that we can reach in time: (kind, ticks left, ticks to get there), or null */
+    private fun openingNow(opp: EntityPlayer, dist: Double, oppItem: String): Triple<String, Double, Double>? {
+        loadOpen()
+        val c = ArrayList<Pair<String, Double>>()
+        if (oppItem.contains("fishing")) c.add("their rod" to (openLen["their rod"] ?: 8.0) - oppRodTicks)
+        if (offSwordTicks > 0 && !oppItem.contains("fishing")) c.add("off the sword" to (openLen["off the sword"] ?: 10.0) - offSwordTicks)
+        if (turnedTicks > 0) c.add("turned" to (openLen["turned"] ?: 5.0) - turnedTicks)
+        if (opp.hurtTime >= 6) c.add("knocked back" to (opp.hurtTime - 4).toDouble())
+        if (oppSwingAgo in 1..2 && dist > 3.3) c.add("whiffed" to (3 - oppSwingAgo).toDouble())
+        if (!opp.onGround && opp.motionY < -0.1 && lastClosing < 0.0) c.add("in the air" to 2.0)
+        if (c.isEmpty()) { openNoted.clear(); return null }
+        val arrive = arriveTicks(dist)
+        val best = c.maxByOrNull { it.second }!!
+        if (best.second >= arrive + Tune.p("open_margin")) return Triple(best.first, best.second, arrive)
+        if (openNoted.add(best.first) && dist < 8.0)
+            Extras.note("opening: %s, %.0f ticks vs %.0f to get there - too far, skip".format(java.util.Locale.ROOT, best.first, best.second, arrive))
+        return null
+    }
+
     fun reset() {
         phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99; rodScore = 0.0; rodRequested = false
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
@@ -121,7 +164,7 @@ object Plan {
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
-        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
+        cheatPts = 0; suspect = false; noRodUntil = 0L; stance = "hold"; oppRodTicks = 0; lastOffSwordTicks = 0; lastTurnedTicks = 0; openNoted.clear(); coverNow = false; missStreak = 0; notClosingTicks = 0; swordIdle = 0; commitBack = 0; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -329,6 +372,8 @@ object Plan {
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
+        // we're the open one (in the air going up, flinching) and they're in reach: cover, no new rod
+        !(coverNow && dist < danger()) &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
         // (only up close, and only while close rods aren't landing - once they land often, full rhythm again)
         !(System.currentTimeMillis() < noRodUntil && dist < 6f && !closeRodsLanding()) &&
@@ -512,6 +557,12 @@ object Plan {
         // into a rodder on that "opening" lost almost every exchange in the logs
         offSwordTicks = if (!oppItem.contains("sword") && !oppItem.contains("fishing")) offSwordTicks + 1 else 0
         val noSword = !oppItem.contains("sword")
+        if (oppItem.contains("fishing")) oppRodTicks++ else { if (oppRodTicks > 0) learnOpen("their rod", oppRodTicks); oppRodTicks = 0 }
+        if (offSwordTicks == 0 && lastOffSwordTicks > 0 && oppItem.contains("sword")) learnOpen("off the sword", lastOffSwordTicks)
+        if (turnedTicks == 0 && lastTurnedTicks > 0) learnOpen("turned", lastTurnedTicks)
+        lastOffSwordTicks = offSwordTicks; lastTurnedTicks = turnedTicks
+        coverNow = !p.onGround && p.motionY > 0.0 || p.hurtTime > 0
+        selfOpen = RodState.busy() || Mouse.isUsingProjectile() || !p.onGround && p.motionY > 0.0 || p.hurtTime > 0
         val offSword = offSwordTicks >= 5                                // not just a quick rod flick
         if (selfHit && dist > 4.5) pokeTicks.add(tickNo)
         pokeTicks.removeAll { tickNo - it > 60 }
@@ -559,6 +610,14 @@ object Plan {
                     // standing off while they bow or rod us from range only loses health: take it to them (only while
                     // they're on the bow/rod - sword "pokes" from out there are our delay, walking in on those loses)
                     pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
+                    // a real opening we can get to in time: go the same tick (no extra confirmation wait)
+                    Tune.i("open_on") == 1 && p.hurtTime == 0 && !RodState.busy() && opp.fishEntity?.caughtEntity !== p &&
+                        openingNow(opp, dist, oppItem)?.let { o ->
+                            if (openingOk("opening: ${o.first}")) {
+                                Extras.note("opening: %s, %.0f ticks vs %.0f to get there - go".format(java.util.Locale.ROOT, o.first, o.second, o.third))
+                                enter("opening: ${o.first}", p, opp); true
+                            } else false
+                        } == true -> {}
                     !clean -> {}
                     // ---- a little aggression, only where backing off is about to fail:
                     // cornered (wall / edge behind, no room to slide): rod them as they come; if the rod can't go or
