@@ -351,12 +351,16 @@ object Plan {
     private var lastMissDist = 99.0
     fun bumpInit(v: Double) { initiative = (initiative + v).coerceIn(-3.0, 3.0) }
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
+    /** a sword exchange is on up close (someone swung or got hit in the last second): no rods in here */
+    fun closeExchange(dist: Double) = Tune.i("close_norod") == 1 && dist < Tune.p("close_norod_dist") &&
+        (sinceOurHit < 20 || sinceTheirHit < 20 || oppSwingAgo < 20)
     // ---- follow a landed rod in: from 5-7 blocks the landed rod can't be turned into a hit, so walk up behind it to
     // ~4 and throw the close rod (that one leads into the sword combo). Stops if they hit us.
     @Volatile private var followUntil = 0L
     fun following() = System.currentTimeMillis() < followUntil
     fun followIn(dist: Double): Boolean {
         if (Tune.i("follow_in") != 1 || dist > 7.5 || eating()) return false
+        if (lastOppItem.contains("fishing") || theirHookOut) { Extras.note("rod landed from %.1f - they're on the rod, don't walk into it".format(java.util.Locale.ROOT, dist)); return false }
         followUntil = System.currentTimeMillis() + 900
         Extras.note("rod landed from %.1f - follow it in to %.1f, close rod".format(java.util.Locale.ROOT, dist, Tune.p("follow_dist")))
         return true
@@ -423,6 +427,7 @@ object Plan {
         // our close rod just landed: the sword follow-up, not another rod
         !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
+    private var backOutTicks = 0
     private var notClosingTicks = 0
     private var swordIdle = 0
     private var commitBack = 0
@@ -704,7 +709,7 @@ object Plan {
                     Tune.i("aggr_whiff") == 1 && dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
                     // they're low - but only an opening if we aren't lower (going in at 1 hp vs 3 lost it)
                     dist < 7.0 && opp.health <= Tune.p("low_hp") && p.health >= opp.health && rodAhead() -> enter("they're low", p, opp)
-                    dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
+                    dist < Tune.p("bow_entry_dist") && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
                     // their rod came back empty: they're switching back, nothing coming for a moment
                     // (their rod missing isn't our advantage - in the logs half the entries were this. Off unless the
                     // trainer finds it pays, and only while we're ahead in the rod exchange)
@@ -814,8 +819,29 @@ object Plan {
 
         if (following()) {
             if (selfHit) { followUntil = 0L; Extras.note("they hit us on the way in - stop the follow") }
+            else if (oppItem.contains("fishing") || opp.fishEntity != null) { followUntil = 0L; Extras.note("they went to the rod - stop the follow") }
             else if (dist <= Tune.p("follow_dist") + 0.3) { followUntil = 0L; requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)) }
             else spacingNow = false
+        }
+
+        // ---- hit and out / losing the trade (the clips: hit, back out, rod them as they come). Pressing on after
+        // the hit, or trading on while behind, is where most HP went in the logs
+        if (backOutTicks > 0) backOutTicks--
+        if (Tune.i("hit_out") == 1 && backOutTicks == 0 && dist < Tune.p("close_norod_dist") + 0.3) {
+            val afterOurHit = swordHit && sinceOurHit in 2..20 && sinceOurHit < sinceTheirHit
+            val recovered = closing > -0.03 && theirLook > 0.5
+            val why = when {
+                taken >= 2 && sinceTheirHit < 15 -> "losing the trade - back out"
+                afterOurHit && dealt >= Tune.i("hit_out_hits") -> "got $dealt in - back out"
+                afterOurHit && recovered -> "hit in, they're turning back - out"
+                phase == Phase.RESET -> "reset - back out"
+                else -> null
+            }
+            if (why != null) { backOutTicks = Tune.i("hit_out_ticks"); Extras.note(why) }
+        }
+        if (backOutTicks > 0) {
+            if (dist >= Tune.p("close_norod_dist") + 0.8) backOutTicks = 0
+            else if (!wallBehind && !dropRightBehind) spacingNow = true
         }
 
         // ---- commit: never a sword held up at 4-6.5 blocks with nothing happening (it looked lost: no rod, no hit).
@@ -834,7 +860,8 @@ object Plan {
             if (commitBack == 0 || dist >= danger() + 0.5) { commitBack = 0; requestRod("backed out to %.1f - rod".format(java.util.Locale.ROOT, dist)) }
         } else if (swordIdle >= 5) {
             swordIdle = 0
-            val open = whiffAgo <= 3 || theirCastAgo <= 4 || turnedTicks >= 2
+            // only an opening we can still reach in time (a stale one was a slow walk into their first hit)
+            val open = openingNow(opp, dist, oppItem) != null
             when {
                 open && dist <= 4.8 && (phase == Phase.OPENER || phase == Phase.RESET) -> enter("sword up and they're open - jump in", p, opp)
                 !following() && dist < danger() + 0.5 && !wallBehind && !dropRightBehind -> {

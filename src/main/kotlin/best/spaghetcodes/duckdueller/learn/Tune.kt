@@ -45,11 +45,11 @@ object Tune {
         "rw_after_hit" to 1.0, "rw_after_ticks" to 5.0, "rw_not_sword" to 1.0, "rw_turned" to 1.0, "rw_rodded_back" to 0.0,
         // the clip cycle: S-tap after close sword hits (share, ms), how long a combo counts as ours (ticks), how far
         // our hit has to carry them before the combo-ending rod, how long a landed close rod keeps it on the sword
-        "stap_close" to 0.75, "stap_ms" to 110.0, "combo_ticks" to 12.0, "combo_rod_dist" to 3.4, "rod_follow_ms" to 500.0,
+        "stap_close" to 0.75, "stap_ms" to 110.0, "combo_ticks" to 12.0, "combo_rod_dist" to 3.5, "rod_follow_ms" to 500.0,
         // close rods landing at least this often: no slow-down after a close miss (full rhythm). Someone walking in
         // without us landing anything gets a rod, not a step-in (1); their rod missing counts as an opening (0 = no)
         "rod_steady" to 1.0, "rush_max_dist" to 4.5, "rhythm_pause" to 0.0, "aggr_corner" to 1.0, "aggr_outreach" to 1.0, "aggr_whiff" to 1.0, "rod_fix_rate" to 0.3, "rod_close_ok" to 0.45, "walkin_rod" to 1.0, "entry_their_miss" to 0.0,
-        "press" to 1.0, "press_rod_ahead" to 1.0, "press_hp_ahead" to 3.0, "ground_rod_behind" to 1.0, "ground_hp_behind" to 4.0, "press_pin" to 1.0, "open_on" to 1.0, "open_margin" to 0.0, "init_miss_close" to 1.0, "init_miss_far" to 0.4, "init_fade_ms" to 1500.0, "init_give" to 0.8, "init_step" to 0.8, "rod_score_fade_ms" to 1200.0, "rod_first" to 1.0, "rod_first_margin" to 1.0, "follow_in" to 1.0, "follow_dist" to 4.0, "no_mid_rod" to 1.0
+        "press" to 1.0, "press_rod_ahead" to 1.0, "press_hp_ahead" to 3.0, "ground_rod_behind" to 1.0, "ground_hp_behind" to 4.0, "press_pin" to 1.0, "open_on" to 1.0, "open_margin" to 0.0, "init_miss_close" to 1.0, "init_miss_far" to 0.4, "init_fade_ms" to 1500.0, "init_give" to 0.8, "init_step" to 0.8, "rod_score_fade_ms" to 1200.0, "rod_first" to 1.0, "rod_first_margin" to 1.0, "follow_in" to 1.0, "follow_dist" to 4.0, "no_mid_rod" to 1.0, "hit_out" to 1.0, "hit_out_hits" to 2.0, "hit_out_ticks" to 8.0, "close_norod" to 1.0, "close_norod_dist" to 3.5, "bow_entry_dist" to 9.0
     )
     /** A value spread around the tuned centre, so the rhythm isn't machine-regular. */
     fun jit(k: String, spread: Double): Int = Math.round(p(k) * (1.0 + (Math.random() * 2 - 1) * spread)).toInt().coerceAtLeast(20)

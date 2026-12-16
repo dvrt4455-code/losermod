@@ -25,8 +25,21 @@ interface Rod {
         return Math.hypot(o.posX - p.posX, o.posZ - p.posZ) >= 4.5
     }
 
+    private var lastCloseNote = 0L
+
     fun useRod() {
         if (ThrowMatch.active || RodState.busy()) return
+        run {
+            val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent(); val p = mc_.thePlayer
+            if (o != null && p != null) {
+                val d = Math.hypot(o.posX - p.posX, o.posZ - p.posZ)
+                if (best.spaghetcodes.duckdueller.learn.Plan.closeExchange(d)) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastCloseNote > 1000) { lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f mid-exchange - sword / back out first".format(java.util.Locale.ROOT, d)) }
+                    return
+                }
+            }
+        }
         RodState.busySince = System.currentTimeMillis()
         best.spaghetcodes.duckdueller.learn.Extras.pickRodAim()
         Mouse.rodJitter = floatArrayOf(RandomUtils.randomDoubleInRange(-0.8, 0.8).toFloat(), RandomUtils.randomDoubleInRange(-0.5, 0.5).toFloat())
