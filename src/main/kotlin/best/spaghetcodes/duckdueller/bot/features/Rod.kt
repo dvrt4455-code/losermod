@@ -55,6 +55,17 @@ interface Rod {
         }
         val T = best.spaghetcodes.duckdueller.learn.Tune
         val opp = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent()
+        // they stepped inside their reach while the rod was coming out: call it off, sword back up
+        if (opp != null && best.spaghetcodes.duckdueller.learn.Plan.cancelRodNow(
+                Math.hypot(opp.posX - mc_.thePlayer.posX, opp.posZ - mc_.thePlayer.posZ))) {
+            Mouse.setUsingProjectile(false)
+            Mouse.rodAiming = false
+            Inventory.setInvItem("sword")
+            RodState.busySince = 0L
+            if (StateManager.state == StateManager.States.PLAYING) Mouse.startLeftAC()
+            best.spaghetcodes.duckdueller.learn.Extras.note("rod called off: they stepped in")
+            return
+        }
         if (opp != null && waited < T.i("rod_wait")) {
             val dist = mc_.thePlayer.getDistanceToEntity(opp).toDouble().coerceAtLeast(1.0)
             val tol = (Math.toDegrees(Math.atan(0.55 / dist)) * T.p("rod_aim_tol")).coerceIn(1.5, 9.0)

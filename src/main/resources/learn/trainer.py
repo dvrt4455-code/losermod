@@ -740,7 +740,11 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_rhythm_close": (300, 200, 800, 50),# ms between rods in close sword trades
     "rod_low": (0.5, 0.0, 0.8, 0.1),        # up close (2.5-4): aim the hook this many blocks lower (legs)
     "edge_push": (1, 0, 1, 1),              # angle knockback toward a drop behind them
-    "space_ticks": (60, 0, 100, 10),        # opener: most ticks per opener it backs out while they walk in
+    "space_ticks": (24, 0, 60, 4),          # opener: most ticks per opener it backs out while they walk in
+    "swing_dist": (4.0, 3.4, 4.8, 0.2),     # swing only when they're this close (+ delay allowance)
+    "reach_cap": (5.5, 4.5, 6.5, 0.5),      # most the learned "their reach" may be
+    "rod_mid_dist": (7.0, 5.5, 8.5, 0.5),   # closer than this a rod needs decent odds and a good moment
+    "rod_mid_minp": (0.25, 0.1, 0.5, 0.05), # the odds it needs there
     "meet_dist": (4.0, 3.6, 4.8, 0.2),      # stop backing out here and stay on the sword to swing first
     "trade_window": (12, 6, 20, 2),         # ticks: our hit within this of theirs is a trade, not an opening
     "ping_space": (4.0, 0.0, 8.0, 1.0),     # extra blocks kept per second of measured delay (above ~60 ms)
@@ -804,7 +808,7 @@ def tune_params(name):
 
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
-    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
+    "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "rod_mid_dist", "rod_mid_minp", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
@@ -913,7 +917,29 @@ def plan_report():
                 lines.append(f"    {k:32s} {float(s_) / n_:+5.1f}  ({n_:.0f})")
     except OSError:
         pass
+    lines += rod_cast_report()
     return lines
+
+
+def rod_cast_report():
+    """which rods land: by distance, by their sideways speed and by the moment (from rod-casts.csv)"""
+    try:
+        with open(os.path.join(HERE, "rod-casts.csv")) as fh:
+            rows = [l.strip().split(",") for l in fh.readlines()[1:]][-1500:]
+        rows = [(float(r[1]), float(r[2]), int(r[3]), int(r[4]), int(r[6])) for r in rows if len(r) == 7]
+    except (OSError, ValueError):
+        return []
+    if len(rows) < 20:
+        return []
+    def rate(sel):
+        return (f"{sum(r[4] for r in sel) / len(sel) * 100:3.0f}% of {len(sel)}") if sel else "  -"
+    out = ["", f"Rod casts (last {len(rows)}): landed overall {rate(rows)}"]
+    for lo, hi in ((0, 4.5), (4.5, 6), (6, 7.5), (7.5, 9), (9, 99)):
+        out.append(f"  {lo:>4}-{hi if hi < 99 else '':<4} blocks: {rate([r for r in rows if lo <= r[0] < hi])}")
+    out.append(f"  they moved straight: {rate([r for r in rows if r[1] < 0.10])}   strafing: {rate([r for r in rows if r[1] >= 0.10])}"
+               f"   in the air: {rate([r for r in rows if r[2]])}")
+    out.append(f"  'good moment' casts: {rate([r for r in rows if r[3]])}   others: {rate([r for r in rows if not r[3]])}")
+    return out
 
 
 def propose_tune(st):

@@ -54,6 +54,21 @@ object Plan {
     private var sessionReach = 4.2
     @Volatile private var reachNow = 4.2
     private var reachNoted = 0.0
+    private var reachLoadedFor: String? = null
+    private var reachPrior = 4.2                       // this player's saved reach, else the overall one
+    private val reachFile get() = java.io.File(Learn.dir, "reach.txt")
+    // reach cheat suspicion: they keep hitting from far away while standing or backing off (lag can't explain that)
+    private var cheatPts = 0
+    @Volatile var suspect = false; private set
+    // good moments to rod (the hook lands when their path is predictable)
+    private var oppWasAir = false
+    private var landedAgo = 99
+    private var theirCastAgo = 99
+    private var whiffAgo = 99
+    @Volatile private var oppLateral = 0.0
+    @Volatile var forcedRodUntil = 0L                 // anti-rush / rod-back / combo-escape: don't cancel those
+    @Volatile private var lastOppItem = ""
+    @Volatile private var wallBehind = false
     private var holdTicks = 0                          // don't walk forward (rodded / meeting a rush)
     @Volatile private var lastClosing = 0.0
     @Volatile private var lastOppSword = false
@@ -104,8 +119,9 @@ object Plan {
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
         theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
-        if (reachHits.size >= 3) sessionReach = sessionReach * 0.5 + reachNow * 0.5
-        reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0
+        saveReach()
+        reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
+        cheatPts = 0; suspect = false; oppWasAir = false; landedAgo = 99; theirCastAgo = 99; whiffAgo = 99; wallBehind = false
         saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
         edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
@@ -232,6 +248,12 @@ object Plan {
         if (new != style) { style = new; if (new != "unknown") Extras.note("they play like a $new") }
     }
 
+    private fun solid(x: Double, y: Double, z: Double): Boolean {
+        val w = best.spaghetcodes.duckdueller.DuckDueller.mc.theWorld ?: return false
+        val b = net.minecraft.util.BlockPos(x, y, z)
+        return !w.isAirBlock(b) && w.getBlockState(b).block.material.blocksMovement()
+    }
+
     private fun drop(x: Double, y: Double, z: Double): Boolean {
         val w = best.spaghetcodes.duckdueller.DuckDueller.mc.theWorld ?: return false
         val b = net.minecraft.util.BlockPos(x, y - 0.5, z)
@@ -281,8 +303,42 @@ object Plan {
     fun hold(ticks: Int) { holdTicks = maxOf(holdTicks, ticks) }
     /** how far away they can hit us from, on our screen */
     fun theirReach() = reachNow
-    /** inside this they can hit us and we can't hit them: never stand or rod here */
-    fun danger() = reachNow + Tune.p("reach_margin")
+    /** inside this they can hit us and we can't hit them: never stand or rod here (more room vs a likely reach cheat) */
+    fun danger() = reachNow + Tune.p("reach_margin") + (if (suspect) 0.7 else 0.0)
+
+    private fun loadReach(name: String) {
+        reachLoadedFor = name
+        try {
+            val m = reachFile.readLines().mapNotNull { l -> l.split("\t").let { if (it.size == 2) it[0] to it[1].toDouble() else null } }.toMap()
+            m["_all"]?.let { sessionReach = it.coerceIn(3.3, Tune.p("reach_cap")) }
+            reachPrior = (m[name] ?: sessionReach).coerceIn(3.3, Tune.p("reach_cap"))
+        } catch (e: Exception) { reachPrior = sessionReach }
+        if (reachHits.isEmpty()) reachNow = reachPrior
+    }
+
+    private fun saveReach() {
+        val name = reachLoadedFor ?: return
+        if (reachHits.size < 3) return
+        sessionReach = sessionReach * 0.7 + reachNow * 0.3
+        try {
+            val m = LinkedHashMap<String, Double>()
+            try { reachFile.readLines().forEach { l -> val p = l.split("\t"); if (p.size == 2) m[p[0]] = p[1].toDouble() } } catch (e: Exception) { }
+            m[name] = (m[name]?.let { it * 0.5 + reachNow * 0.5 } ?: reachNow)
+            m.remove("_all")
+            val keep = m.entries.toList().takeLast(400)
+            reachFile.parentFile?.mkdirs()
+            reachFile.writeText((listOf("_all\t$sessionReach") + keep.map { "${it.key}\t${it.value}" }).joinToString("\n"))
+        } catch (e: Exception) { }
+    }
+
+    /** a moment the hook is likely to land: their path is predictable (straight line, just landed, just threw their
+     *  own rod, just swung and missed) - not mid hard strafe */
+    fun goodRodMoment() = oppLateral < 0.10 || landedAgo <= 2 || theirCastAgo <= 3 || whiffAgo <= 3
+    /** may a rod that is already on its way out be called off? (not the deliberate ones) */
+    fun mayCancelRod() = System.currentTimeMillis() > forcedRodUntil
+    fun forceRod() { forcedRodUntil = System.currentTimeMillis() + 700 }
+    /** they've stepped inside their reach while our rod is still coming out: back to the sword */
+    fun cancelRodNow(dist: Double) = mayCancelRod() && dist < danger() && lastClosing > 0.03 && !lastOppItem.contains("bow")
     /** where the opener holds: out of their reach, at least the usual hold distance */
     private fun holdDist() = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
     /** RESET: step back out. */
@@ -295,9 +351,12 @@ object Plan {
     /** They're walking in with a sword and would reach us before the rod's round trip (~6 ticks + our delay) is
      *  over: stay on the sword. In the logs a third of the HP lost was taken holding the rod like that. */
     fun swordComing(dist: Float): Boolean {
+        // inside their reach (as they've shown it) the rod is a free hit for them, walking in or not - rod in their
+        // hand too: rodders swap to the sword fast enough to hit us mid-rod. Only a bow in hand is safe.
+        // (except right after our own hit while it carries them away: the clips' hit-then-rod, they can't swing back yet)
+        if (sinceOurHit <= 8 && lastClosing < -0.05) return false
+        if (dist < danger() && !lastOppItem.contains("bow")) return true
         if (!lastOppSword) return false
-        // inside their reach (as they've shown it) the rod is a free hit for them, walking in or not
-        if (dist < danger()) return true
         val c = lastClosing
         if (c < 0.06) return false
         val roomTicks = (dist - danger()) / c
@@ -329,13 +388,23 @@ object Plan {
         // their sword hit: where were they on our screen the tick before (after it, the knockback has moved us)
         val prevDist = lastDist
         val heldNow = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        if (reachLoadedFor != opp.name) loadReach(opp.name)
         if (selfHit && heldNow.contains("sword") && prevDist in 2.5..9.0) {
+            // log every hit: how far, and what they were doing (lag = they were running in; reach = they weren't)
+            val dx0 = opp.posX - p.posX; val dz0 = opp.posZ - p.posZ; val dd0 = Math.hypot(dx0, dz0).coerceAtLeast(0.1)
+            val theirIn = -((opp.posX - opp.lastTickPosX) * dx0 + (opp.posZ - opp.lastTickPosZ) * dz0) / dd0   // their own speed toward us
+            Extras.note("hit taken from %.1f: they move in %.2f b/t, sprint=%s, delay %dms".format(java.util.Locale.ROOT,
+                prevDist, theirIn, opp.isSprinting, Ping.ms))
+            if (prevDist > 4.8 + Ping.extra() && theirIn < 0.05) {
+                cheatPts++
+                if (cheatPts >= 2 && !suspect) { suspect = true; Extras.note("they hit from far while not moving in: likely reach - careful") }
+            }
             reachHits.add(prevDist)
             if (reachHits.size > 20) reachHits.removeAt(0)
             val s = reachHits.sorted()
-            val p75 = s[minOf(s.size - 1, (s.size * 3) / 4)]
+            val med = s[s.size / 2]                               // typical hit, so one or two freak ones don't decide
             val w = minOf(1.0, reachHits.size / 4.0)
-            reachNow = (p75 * w + sessionReach * (1 - w)).coerceIn(3.3, 7.5)
+            reachNow = (med * w + reachPrior * (1 - w)).coerceIn(3.3, Tune.p("reach_cap"))
             if (Math.abs(reachNow - reachNoted) >= 0.3) {
                 reachNoted = reachNow
                 Extras.note("they hit us from ~${"%.1f".format(java.util.Locale.ROOT, reachNow)} on our screen")
@@ -367,7 +436,16 @@ object Plan {
         pokeTicks.removeAll { tickNo - it > 60 }
         val diff = p.health - opp.health
         lastDist = dist
-        lastClosing = closing; lastOppSword = oppItem.contains("sword")
+        lastClosing = closing; lastOppSword = oppItem.contains("sword"); lastOppItem = oppItem
+        // rod moments
+        oppLateral = Math.abs((opp.posX - opp.lastTickPosX) * -uz + (opp.posZ - opp.lastTickPosZ) * ux)
+        landedAgo = if (oppWasAir && opp.onGround) 0 else landedAgo + 1
+        oppWasAir = !opp.onGround
+        theirCastAgo = if (opp.fishEntity != null && !theirHookOut) 0 else theirCastAgo + 1
+        whiffAgo = if (oppSwingAgo == 0 && !selfHit && dist > 3.3) 0 else whiffAgo + 1
+        // a wall / map border (barriers count) right behind us: backing into it just gets us pinned
+        wallBehind = solid(p.posX - ux * 0.9, p.posY + 0.5, p.posZ - uz * 0.9) || solid(p.posX - ux * 0.9, p.posY + 1.5, p.posZ - uz * 0.9) ||
+            solid(p.posX - ux * 1.6, p.posY + 0.5, p.posZ - uz * 1.6)
         if (holdTicks > 0) holdTicks--
         updateStyle(p, opp, dist, closing, oppItem)
         updateEdges(p, opp, ux, uz, dist)
@@ -405,6 +483,9 @@ object Plan {
                     // the worst (they hit, we can't). Step all the way in - our own movement shows on our screen at
                     // once, theirs late. Scored like any opening, so it stops if it doesn't pay against them.
                     oppItem.contains("sword") && dist < danger() && closing > 0.1 -> enter("inside their reach - step in", p, opp)
+                    // backed off as long as it should (or a wall is behind) and they keep following: don't keep running
+                    dist < danger() && dist > 3.6 && !oppItem.contains("bow") && (spaceTicks >= Tune.i("space_ticks") || wallBehind) && sinceTheirHit > 6 ->
+                        enter(if (wallBehind) "wall behind - step in" else "they keep following - step in", p, opp)
                     dist < 6.5 && turned -> enter("they turned", p, opp)
                     dist < 6.5 && offSword && opp.fishEntity == null -> enter("they're off the sword", p, opp)
                     dist in 3.3..4.8 && oppSwingAgo in 1..3 && !selfHit -> enter("they whiffed", p, opp)
@@ -464,7 +545,7 @@ object Plan {
         val dropRightBehind = p.onGround && drop(p.posX - ux * 1.2, p.posY, p.posZ - uz * 1.2)
         val inReach = lastOppSword && dist < danger()
         if (phase == Phase.OPENER && dist in 3.6..(holdDist() - 0.3) && (closing > 0.05 || inReach) && !(inReach && closing > 0.1) &&
-            !selfHit && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !eating()) {
+            !selfHit && spaceTicks < Tune.i("space_ticks") && !dropRightBehind && !wallBehind && !eating()) {
             spacingNow = true; spaceTicks++
             if (!wasSpacing) Extras.note("spacing: ${if (inReach) "inside their reach" else "they walk in"} at ${"%.1f".format(java.util.Locale.ROOT, dist)}")
         }

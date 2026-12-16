@@ -143,9 +143,21 @@ object Extras {
         if (pendingCast >= 0) settle(false)
         pendingCast = tickNo
         pendingKind = kindOf(lastLateral, lastAirborne)
+        castDist = lastDistX; castLat = lastLateral; castAir = lastAirborne; castGood = Plan.goodRodMoment()
     }
+    private var castDist = 0.0; private var castLat = 0.0; private var castAir = false; private var castGood = false
+    @Volatile private var lastDistX = 0.0
 
     private fun settle(hit: Boolean) {
+        // every cast, for the trainer (which casts land: distance, their sideways speed, air, the moment)
+        event("rod %s: d=%.1f side=%.2f air=%s moment=%s".format(java.util.Locale.ROOT, if (hit) "LANDED" else "missed",
+            castDist, castLat, castAir, if (castGood) "good" else "strafing"))
+        try {
+            val f = java.io.File(Learn.dir, "rod-casts.csv")
+            if (!f.exists()) f.writeText("time,dist,side,air,good,ping,hit\n")
+            f.appendText("%d,%.2f,%.3f,%d,%d,%d,%d\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000, castDist, castLat,
+                if (castAir) 1 else 0, if (castGood) 1 else 0, Ping.ms, if (hit) 1 else 0))
+        } catch (e: Exception) { }
         for (o in arrayOf(matchOdds[pendingKind], sessionOdds[pendingKind])) { o.casts++; if (hit) o.hits++ }
         // keep the long-run numbers recent: halve them once they get large
         val s = sessionOdds[pendingKind]
@@ -167,6 +179,7 @@ object Extras {
     fun tick(p: EntityPlayer, opp: EntityPlayer) {
         val dx = opp.posX - p.posX; val dz = opp.posZ - p.posZ
         val dist = Math.sqrt(dx * dx + dz * dz)
+        lastDistX = dist
         val oppHit = opp.hurtTime > lastOppHurt
         val selfHit = p.hurtTime > lastSelfHurt
         lastOppHurt = opp.hurtTime; lastSelfHurt = p.hurtTime
@@ -255,7 +268,7 @@ object Extras {
             if (dist in castMin..minOf(castMin + Tune.p("ar_window"), 8.5)) {
                 arArmed = false
                 if (Math.random() < Tune.p("ar_use")) {
-                    (DuckDueller.bot as? Rod)?.useRod()
+                    Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
                     arAt = tickNo; arTries++; arCloseAtCast = closing
                     // small sidestep while casting: off the line they're running down
                     if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 4 }
@@ -269,7 +282,7 @@ object Extras {
         if (selfHit) hitsInARow++
         val need = Tune.i("escape_hits")
         if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !Plan.eating() && !RodState.busy() && !Mouse.isUsingProjectile()) {
-            (DuckDueller.bot as? Rod)?.useRod()
+            Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
             hitsInARow = 0
             event("combo escape rod")
         }
@@ -287,7 +300,7 @@ object Extras {
             if (!rodBackDone && closing > 0.08 && dist in (3.6 + Ping.extra())..6.5 && oppHeld.contains("fishing") &&
                 !RodState.busy() && !Mouse.isUsingProjectile() && !Plan.eating() && !rushing()) {
                 rodBackDone = true
-                (DuckDueller.bot as? Rod)?.useRod()
+                Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
                 event("rod back")
             }
         }
