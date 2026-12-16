@@ -36,6 +36,25 @@ object Plan {
     private var holdSince = -1                         // tick the opener stopped rodding (-1 = still rodding)
     @Volatile var eatingUntil = 0L; private set
     private var sinceTheirHit = 99
+    // their rod: was it out last tick, and did it get us
+    private var theirHookOut = false
+    private var theirRodMissed = false
+    // rod rhythm stats this match (for report.txt vs the clips: ~2.3 rods/s, ~45% of the time on the rod)
+    private var nearTicks = 0
+    private var rodTicks = 0
+    private var nearCasts = 0
+    // ---- who is this: rusher / rodder / bower, from what they do (this match + remembered per name, fading)
+    @Volatile var style = "unknown"; private set
+    private var rushPts = 0.0; private var rodPts = 0.0; private var bowPts = 0.0
+    private var styleName: String? = null
+    private var rushArmed = true
+    private var wasDrawing = false
+    private val stylesFile get() = java.io.File(Learn.dir, "opp-styles.txt")
+    // ---- edges
+    @Volatile var edgeBehindUs = false; private set
+    private var oppEdge: DoubleArray? = null       // direction from them toward a drop, if one is close
+    private var edgeSideNow = 0
+    private var edgePrio = 0
 
     // ---- learning which entries pay: every exchange is scored (their HP lost - ours, from the entry until we're
     // apart again), per kind of opening and jump-crit vs ground entry. Saved across restarts (old results fade), and
@@ -65,6 +84,9 @@ object Plan {
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
+        theirHookOut = false; theirRodMissed = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
+        saveStyle(); style = "unknown"; rushPts = 0.0; rodPts = 0.0; bowPts = 0.0; styleName = null; rushArmed = true; wasDrawing = false
+        edgeBehindUs = false; oppEdge = null; edgeSideNow = 0; edgePrio = 0; lastDist = 99.0
         java.util.Arrays.fill(takenBy, 0.0); java.util.Arrays.fill(dealtBy, 0.0); lastMyHp = -1f; lastOppHp = -1f
     }
 
@@ -112,17 +134,19 @@ object Plan {
     }
 
     /** end of the match: one line for the trainer (where the HP went) */
-    fun matchEnd(won: Boolean?) {
+    fun matchEnd(won: Boolean?, model: String = "") {
         if (lastMyHp < 0) return   // not a classic match with the plan running
         // last seen health (at the end the player may already be respawned)
         if (lastMyHp >= 0 && lastOppHp >= 0) closeExchange(if (won == false) 0f else lastMyHp, if (won == true) 0f else lastOppHp)
-        val line = "%d,%s,%s,%d,%d,%d\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000,
+        saveStyle()
+        val line = "%d,%s,%s,%d,%d,%d,%d,%d,%d,%s\n".format(java.util.Locale.ROOT, System.currentTimeMillis() / 1000,
             when (won) { true -> "1"; false -> "0"; null -> "" },
             (0 until 4).joinToString(",") { "%.0f,%.0f".format(java.util.Locale.ROOT, takenBy[it], dealtBy[it]) },
-            critTries, critHits, best.spaghetcodes.duckdueller.bot.features.BowBrain.arrowsSeen)
+            critTries, critHits, best.spaghetcodes.duckdueller.bot.features.BowBrain.arrowsSeen,
+            nearCasts, nearTicks, rodTicks, model.replace(",", ";"))
         try {
             val f = java.io.File(Learn.dir, "plan-stats.csv")
-            if (!f.exists()) f.writeText("time,won,opener_taken,opener_dealt,entry_taken,entry_dealt,fight_taken,fight_dealt,reset_taken,reset_dealt,crit_tries,crit_hits,arrows_dodged\n")
+            if (!f.exists()) f.writeText("time,won,opener_taken,opener_dealt,entry_taken,entry_dealt,fight_taken,fight_dealt,reset_taken,reset_dealt,crit_tries,crit_hits,arrows_dodged,rods_near,near_ticks,rod_ticks,model\n")
             f.appendText(line)
         } catch (e: Exception) { }
     }
@@ -147,22 +171,106 @@ object Plan {
     }
 
     /** every rod we throw (any reason) */
-    fun onCast() { if (phase == Phase.OPENER || phase == Phase.RESET) rods++ }
+    fun onCast() { if (phase == Phase.OPENER || phase == Phase.RESET) rods++; if (lastDist < 9.0) nearCasts++ }
+
+    /** -1 strafe left / 1 right / 0 none: away from a drop behind us, or around them so our hits push them off */
+    fun edgeSide() = edgeSideNow
+    fun edgePriority() = edgePrio
+
+    private fun loadStyle(name: String) {
+        styleName = name
+        try {
+            stylesFile.readLines().forEach { l ->
+                val s = l.split("\t")
+                if (s.size == 4 && s[0] == name) { rushPts = s[1].toDouble() * 0.7; rodPts = s[2].toDouble() * 0.7; bowPts = s[3].toDouble() * 0.7 }
+            }
+        } catch (e: Exception) { }
+    }
+
+    private fun saveStyle() {
+        val n = styleName ?: return
+        try {
+            val lines = try { stylesFile.readLines().filter { !it.startsWith(n + "\t") } } catch (e: Exception) { emptyList() }
+            stylesFile.parentFile?.mkdirs()
+            stylesFile.writeText((lines.takeLast(300) + "$n\t$rushPts\t$rodPts\t$bowPts").joinToString("\n"))
+        } catch (e: Exception) { }
+    }
+
+    private fun updateStyle(p: EntityPlayer, opp: EntityPlayer, dist: Double, closing: Double, oppItem: String) {
+        if (styleName == null) loadStyle(opp.name)
+        // a rush: sprinting straight in, sword out (once per approach)
+        if (dist > 9.0) rushArmed = true
+        if (rushArmed && dist in 4.0..8.0 && opp.isSprinting && oppItem.contains("sword") && closing > 0.22) { rushPts += 1.0; rushArmed = false }
+        val hookOut = opp.fishEntity != null
+        if (hookOut && !theirHookOut) rodPts += 0.5
+        val drawing = oppItem.contains("bow") && opp.isUsingItem
+        if (drawing && !wasDrawing) bowPts += 1.0
+        wasDrawing = drawing
+        val tot = rushPts + rodPts + bowPts
+        val new = if (tot < 3.0) "unknown" else when (maxOf(rushPts, rodPts, bowPts)) { rushPts -> "rusher"; rodPts -> "rodder"; else -> "bower" }
+        if (new != style) { style = new; if (new != "unknown") Extras.note("they play like a $new") }
+    }
+
+    private fun drop(x: Double, y: Double, z: Double): Boolean {
+        val w = best.spaghetcodes.duckdueller.DuckDueller.mc.theWorld ?: return false
+        val b = net.minecraft.util.BlockPos(x, y - 0.5, z)
+        for (d in 0..4) if (!w.isAirBlock(b.down(d))) return false
+        return true
+    }
+
+    private fun updateEdges(p: EntityPlayer, opp: EntityPlayer, ux: Double, uz: Double, dist: Double) {
+        edgeSideNow = 0; edgePrio = 0
+        // a drop right behind us (the way their hits push us)?
+        edgeBehindUs = p.onGround && (drop(p.posX - ux * 1.5, p.posY, p.posZ - uz * 1.5) || drop(p.posX - ux * 2.5, p.posY, p.posZ - uz * 2.5))
+        val yaw = Math.toRadians(p.rotationYaw.toDouble())
+        val rx = -Math.cos(yaw); val rz = -Math.sin(yaw)               // D = right
+        if (edgeBehindUs && dist < 8.0) {
+            // step sideways toward the side with ground under it, so their knockback runs along the edge, not off it
+            val rightOk = !drop(p.posX + rx * 1.5 - ux * 1.5, p.posY, p.posZ + rz * 1.5 - uz * 1.5)
+            val leftOk = !drop(p.posX - rx * 1.5 - ux * 1.5, p.posY, p.posZ - rz * 1.5 - uz * 1.5)
+            edgeSideNow = if (rightOk && !leftOk) 1 else if (leftOk && !rightOk) -1 else 0
+            edgePrio = 14
+            return
+        }
+        // a drop near them: get round to the side opposite it, so our knockback sends them over
+        oppEdge = null
+        if (Tune.i("edge_push") != 1 || !opp.onGround || dist > 8.0) return
+        var best: DoubleArray? = null; var bestD = 99.0
+        for (i in 0 until 8) {
+            val a = i * Math.PI / 4
+            val ex = Math.cos(a); val ez = Math.sin(a)
+            for (r in intArrayOf(2, 3)) {
+                if (drop(opp.posX + ex * r, opp.posY, opp.posZ + ez * r)) { if (r < bestD) { bestD = r.toDouble(); best = doubleArrayOf(ex, ez) }; break }
+            }
+        }
+        oppEdge = best
+        val e = best ?: return
+        // where we want to stand: on the far side of them from the drop
+        val tx = opp.posX - e[0] * dist; val tz = opp.posZ - e[1] * dist
+        val mx = tx - p.posX; val mz = tz - p.posZ
+        if (mx * mx + mz * mz < 1.0) return
+        edgeSideNow = if (mx * rx + mz * rz > 0) 1 else -1
+        edgePrio = 7
+    }
 
     /** OPENER: don't walk in past the holding distance (they can come to us). */
-    fun holdOff(dist: Float) = phase == Phase.OPENER && dist >= 3.6f &&
-        dist < Tune.p("opener_hold") + (if (mode == "careful") 1.0 else 0.0)
+    fun holdOff(dist: Float) = phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
+        dist < Tune.p("opener_hold") + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)
     /** RESET: step back out. */
     @Suppress("UNUSED_PARAMETER")
     fun backOff(dist: Float) = false   // backing off with S just ate combos (logs: 22 hp lost, 1 dealt) - the rod breaks combos instead
-    /** no rods while committing to the entry, while the opener is holding after its misses, or while eating */
-    fun rodAllowed() = phase != Phase.ENTRY && !(phase == Phase.OPENER && holdSince >= 0) && !eating()
-    /** rhythm rods (not combo-keeping / finishing ones): off while pressing */
-    fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && mode == "press") || oppHealth <= 4f
+    /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
+    fun rodAllowed() = phase != Phase.ENTRY && !eating()
+    /** rhythm rods: on everywhere (clips: hit, then rod) except while chasing someone our own hit just sent flying
+     *  (the hit-then-rod window right after the hit is a separate rule and still allowed) */
+    fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && sinceOurHit in 6..14 && lastDist > 4.0) || oppHealth <= 4f
+    /** after a few missed rods: mix the rhythm up (longer, uneven gaps) so it isn't a steady back-and-forth */
+    fun gapMul() = if (holdSince >= 0) 1.0 + Math.random() * 0.8 else 1.0
+    @Volatile private var lastDist = 99.0
     fun eating() = System.currentTimeMillis() < eatingUntil
 
-    fun hud(): String = when (phase) {
-        Phase.OPENER -> if (holdSince >= 0) "opener - waiting for an opening" else "opener (rods $rods/${Tune.i("opener_rods")})"
+    fun hud(): String = (if (style != "unknown") "[$style] " else "") + when (phase) {
+        Phase.OPENER -> "opener (rods $rods" + (if (holdSince >= 0) ", mixing it up" else "") + ")"
         Phase.ENTRY -> if (critJumpAt >= 0) "entry - jump crit" else "entry"
         Phase.FIGHT -> "fight ($mode)"
         Phase.RESET -> "reset"
@@ -193,6 +301,17 @@ object Plan {
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         val noSword = !oppItem.contains("sword")
         val diff = p.health - opp.health
+        lastDist = dist
+        updateStyle(p, opp, dist, closing, oppItem)
+        updateEdges(p, opp, ux, uz, dist)
+        // their rod came back without hooking us
+        val hookOut = opp.fishEntity != null
+        theirRodMissed = theirHookOut && !hookOut && sinceTheirHit > 12
+        theirHookOut = hookOut
+        if (dist < 9.0) {
+            nearTicks++
+            if (p.heldItem?.unlocalizedName?.lowercase()?.contains("fishing") == true) rodTicks++
+        }
         mode = when {
             taken >= 2 || diff <= -4f -> "careful"
             diff >= 4f || opp.health <= Tune.p("low_hp") || dealt >= 2 || (opp.hurtTime > 0 && dist < 4.0) -> "press"
@@ -214,14 +333,18 @@ object Plan {
                     dist < 7.0 && opp.health <= Tune.p("low_hp") -> enter("they're low", p, opp)
                     // standing off while they bow or rod us from range only loses health: take it to them
                     selfHit && dist > 4.5 -> enter("they're poking us - go in", p, opp)
-                    dist < 14.0 && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
+                    dist < (if (style == "bower") 18.0 else 14.0) && oppItem.contains("bow") -> enter("they're on the bow", p, opp)
+                    // their rod came back empty: they're switching back, nothing coming for a moment
+                    theirRodMissed && dist in 3.5..7.5 -> enter("their rod missed", p, opp)
+                    // on the edge: knock them off
+                    oppEdge != null && dist < 6.0 && Tune.i("edge_push") == 1 -> enter("they're by an edge", p, opp)
                     // they step in toward us (walking, not the sprint rush the anti-rush rod handles): meet them
                     dist < 4.6 && closing > 0.08 && !RodState.busy() -> enter("they stepped in", p, opp)
                 }
                 // missed rods: after opener_rods with no hit, stop rodding and wait; re-arm after opener_ms
                 if (phase == Phase.OPENER) {
                     if (holdSince < 0 && rods >= Tune.i("opener_rods") && !RodState.busy()) {
-                        holdSince = tickNo; Extras.note("rods missed - wait for an opening")
+                        holdSince = tickNo; Extras.note("rods missed - mix up the rhythm")
                     } else if (holdSince >= 0 && (tickNo - holdSince) * 50 > Tune.i("opener_ms")) {
                         holdSince = -1; rods = 0
                     }
@@ -281,7 +404,7 @@ object Plan {
         // and hold the swing until we're coming down. Only when they can't punish the jump right away.
         if (phase == Phase.ENTRY && Tune.i("crit_entry") == 1 && critJumpAt < 0 && p.onGround && !Movement.learnedControl &&
             !Mouse.isUsingProjectile() && !RodState.busy()) {
-            val safe = (opp.hurtTime > 0 || turned || noSword || oppSwingAgo > 8) && critOk()
+            val safe = (opp.hurtTime > 0 || turned || noSword || oppSwingAgo > 8) && critOk() && !edgeBehindUs
             val ticksToReach = (dist - 3.2) / closing.coerceAtLeast(0.12)
             val lead = Tune.p("crit_lead")
             if (safe && dist > 3.2 && ticksToReach in (lead - 1.5)..(lead + 1.0)) {

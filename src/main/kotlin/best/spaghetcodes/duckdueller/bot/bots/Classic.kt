@@ -259,8 +259,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()
                     // gap until the next one: shorter at range, a little longer in close trades so hits still go in
-                    nextClipRodAt = System.currentTimeMillis() + (if (distance > 4.5) maxOf(240, T.jit("rod_gap_far", 0.25)) else maxOf(300, T.jit("rod_gap_close", 0.25))) *
-                        (if (chance < 0.25) 2 else 1)
+                    nextClipRodAt = System.currentTimeMillis() + ((if (distance > 4.5) maxOf(160, T.jit("rod_rhythm_far", 0.3)) else maxOf(220, T.jit("rod_rhythm_close", 0.3))) *
+                        // low odds only slow the close ones (a miss at range costs almost nothing); after a few misses
+                        // the rhythm gets mixed up so it isn't a steady back-and-forth
+                        (if (chance < 0.25 && distance <= 4.5) 2.0 else 1.0) * plan.gapMul()).toLong()
                 }
             }
 
@@ -366,6 +368,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true) {
                     cancelBow()
                 }
+            }
+
+            // edges: never get pushed toward a drop behind us; angle our knockback toward one behind them (Plan)
+            when (plan.edgeSide()) {
+                -1 -> { clear = false; randomStrafe = false; movePriority[0] += plan.edgePriority() }
+                1 -> { clear = false; randomStrafe = false; movePriority[1] += plan.edgePriority() }
             }
 
             // their rod flying at us: step out of its line (Extras, tuned)

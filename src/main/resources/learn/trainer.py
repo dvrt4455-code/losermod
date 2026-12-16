@@ -736,8 +736,10 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "first_hit_gap": (10, 4, 20, 3),     # ticks without hits that count as a fresh approach
     "first_hit_sprint": (1, 0, 1, 1),    # be sprinting when they come into reach (more knockback on the first hit)
     # Clip Style rod rhythm, kept inside what the user's clips show (about 1.5-3 rods a second, rod up 0.1-0.3 s)
-    "rod_gap_far": (380, 260, 900, 60),     # ms between rods at range
-    "rod_gap_close": (520, 300, 1400, 100),  # ms between rods in close sword trades
+    "rod_rhythm_far": (220, 160, 500, 40),  # ms between rods at range (clips: a rod about every 430ms incl. holding)
+    "rod_rhythm_close": (300, 200, 800, 50),# ms between rods in close sword trades
+    "rod_low": (0.5, 0.0, 0.8, 0.1),        # up close (2.5-4): aim the hook this many blocks lower (legs)
+    "edge_push": (1, 0, 1, 1),              # angle knockback toward a drop behind them
     "rod_hold": (70, 40, 130, 15),          # ms the cast click is held
     "rod_back": (70, 30, 170, 20),          # ms after the cast before swapping back to the sword
     "rod_close_min": (2.5, 2.2, 5.0, 0.3),  # closest distance it still rods at
@@ -795,10 +797,10 @@ def tune_params(name):
 
 # ---------------------------------------------------------------- where the HP goes (plan-stats.csv)
 PHASE_KEYS = {
-    "opener": ["opener_hold", "opener_rods", "opener_ms", "rod_gap_far", "rod_lead", "rod_wait", "rod_aim_tol",
+    "opener": ["opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit"],
-    "entry": ["crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
-    "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_gap_close", "rod_close_min",
+    "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
+    "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
               "rw_rodded_back", "air_lead", "cps", "rod_hurt_max"],
     "reset": ["reset_hits", "escape_hits", "def_gap", "gap_hp"],
@@ -815,7 +817,8 @@ def read_plan_stats(last=80):
                 if len(p) < 13 or p[0] == "time":
                     continue
                 try:
-                    rows.append([float(x) if x != "" else float("nan") for x in p])
+                    nums = [float(x) if x != "" else float("nan") for x in p[:16]]
+                    rows.append(nums + [p[16] if len(p) > 16 else ""])
                 except ValueError:
                     pass
     except OSError:
@@ -831,6 +834,27 @@ def phase_losses(rows):
         dealt = sum(r[3 + 2 * i] for r in rows)
         out[ph] = (taken, dealt)
     return out
+
+
+CLIP_RODS_PER_S = 2.3     # the clips (Jack_O_Lantern): rods a second within 9 blocks
+CLIP_ROD_SHARE = 0.45     # ...and share of the time on the rod
+
+
+def rhythm(rows):
+    """(rods/s, share of time on the rod) within 9 blocks, over rows that have the numbers"""
+    rows = [r for r in rows if len(r) >= 16 and r[14] == r[14] and r[14] > 0]
+    if not rows:
+        return None
+    ticks = sum(r[14] for r in rows)
+    return sum(r[13] for r in rows) / (ticks / 20.0), sum(r[15] for r in rows) / ticks
+
+
+def rhythm_gap(rows):
+    """how far from the clips' rod rhythm (0 = spot on; 1 = e.g. half the rate)"""
+    rr = rhythm(rows)
+    if not rr:
+        return None
+    return abs(rr[0] - CLIP_RODS_PER_S) / CLIP_RODS_PER_S + abs(rr[1] - CLIP_ROD_SHARE) / CLIP_ROD_SHARE
 
 
 def key_weights():
@@ -868,6 +892,10 @@ def plan_report():
     if tries:
         lines.append(f"  jump crits: {hits:.0f} landed of {tries:.0f} tried ({hits / tries * 100:.0f}%)")
     lines.append(f"  arrows it saw coming and dodged: {sum(r[12] for r in rows):.0f}")
+    rr = rhythm(rows)
+    if rr:
+        lines.append(f"  rod rhythm within 9 blocks: {rr[0]:.2f} rods/s, {rr[1] * 100:.0f}% of the time on the rod "
+                     f"(the clips: {CLIP_RODS_PER_S} rods/s, {CLIP_ROD_SHARE * 100:.0f}%)")
     try:
         with open(os.path.join(HERE, "entry-scores.txt")) as fh:
             sc = [l.rstrip("\n").split("\t") for l in fh if l.count("\t") == 2]
@@ -1303,6 +1331,18 @@ def step(st):
                     log(f"{part} {name} wins more but looks less human ({hc_mean:.2f} vs {hb_mean:.2f}): not keeping it")
         except Exception as e:
             log(f"human-likeness check failed: {e!r}")
+        # ...and it mustn't drift away from the clips' rod rhythm (rods a second, time on the rod)
+        try:
+            ps = [r for r in read_plan_stats(100000) if r[0] >= since]
+            rc = [r for r in ps if r[-1] == tag(cand).replace(",", ";")]
+            rb = [r for r in ps if r[-1] == tag(st["kept"]).replace(",", ";")]
+            if keep and len(rc) >= 10 and len(rb) >= 10:
+                gc, gb = rhythm_gap(rc), rhythm_gap(rb)
+                if gc is not None and gb is not None and gc > gb + 0.35:
+                    keep = False
+                    log(f"{part} {name} wins more but strays from the clip rod rhythm ({gc:.2f} vs {gb:.2f} off): not keeping it")
+        except Exception as e:
+            log(f"rod rhythm check failed: {e!r}")
         st["history"].append({"part": part, "model": name, "score": round(mc, 4), "vs": tag(st["kept"]),
                               "vs_score": round(mb, 4), "kept": keep, "z": round(float(z), 2), "time": time.strftime("%Y-%m-%d %H:%M"),
                               "human": hc_mean, "vs_human": hb_mean})

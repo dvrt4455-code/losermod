@@ -144,6 +144,22 @@ object Mouse {
         return (then - now).toFloat().coerceIn(-12f, 12f)
     }
 
+    /** Up close (2.5-4 blocks): aim the hook lower, at their legs - it gets there before a sidestep moves them out
+     *  of the line (the body swings out first, the feet last). Tuned (rod_low, blocks below the usual aim point). */
+    private fun closeRodDrop(): Float {
+        val p = DuckDueller.mc.thePlayer ?: return 0f
+        val o = DuckDueller.bot?.opponent() ?: return 0f
+        val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
+        val flat = kotlin.math.sqrt(dx * dx + dz * dz)
+        if (flat < 2.5 || flat > 4.0) return 0f
+        val drop = best.spaghetcodes.duckdueller.learn.Tune.p("rod_low")
+        if (drop <= 0.0) return 0f
+        val eye = p.posY + p.eyeHeight
+        val usual = -Math.toDegrees(kotlin.math.atan2(o.posY + 1.0 - eye, flat))
+        val low = -Math.toDegrees(kotlin.math.atan2(o.posY + 1.0 - drop - eye, flat))
+        return (low - usual).toFloat().coerceIn(0f, 14f)
+    }
+
     /** one eased step per game tick toward the original's rod aim point; top speed = the original's (2 steps a tick) */
     /** Ticks until an airborne player is back down at the height they jumped from (jump physics). */
     fun ticksToLand(o: net.minecraft.entity.Entity): Double {
@@ -445,6 +461,7 @@ object Mouse {
                         val learned = best.spaghetcodes.duckdueller.learn.Learn.rodAim()
                         if (learned != null) { rotations[0] = learned[0]; rotations[1] = learned[1] }
                         else { rotations[0] += rodLeadYaw(); rotations[1] += rodLeadPitch() }
+                        rotations[1] += closeRodDrop()
                     }
                     rodStep(rotations, maxRotH, maxRotV, lookRand)
                     return

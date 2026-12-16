@@ -17,14 +17,14 @@ object Tune {
         "first_hit" to 1.0, "first_hit_gap" to 10.0, "first_hit_sprint" to 1.0,
         // Clip Style rod rhythm (ms gaps between rods, how long the rod is held, how close it still rods, and
         // whether it rods while being hit: rods only when its own hurt time is below rod_hurt_max)
-        "rod_gap_far" to 380.0, "rod_gap_close" to 520.0, "rod_hold" to 70.0, "rod_back" to 70.0,
+        "rod_rhythm_far" to 220.0, "rod_rhythm_close" to 300.0, "rod_low" to 0.5, "rod_hold" to 70.0, "rod_back" to 70.0,
         "rod_close_min" to 2.5, "rod_close_closing" to 0.1, "rod_close_minp" to 0.4,
         // strafe-jumpers: wait for their jump to rod (path locked in the air), lead the sword aim in the air (share),
         // push in while they're airborne
         "rod_jump_wait" to 1.0, "air_lead" to 1.0, "air_push" to 1.0, "rod_hurt_max" to 6.0,
         // fight cycle (Plan): opener holding distance, rods before going in, opener time limit, entry jump crit,
         // how many ticks ahead the crit jump starts, hits taken in a row before resetting
-        "opener_hold" to 6.5, "opener_rods" to 3.0, "opener_ms" to 1500.0, "opener_dist" to 4.5, "opener_dist_hit" to 3.5, "crit_entry" to 1.0, "crit_lead" to 7.0,
+        "opener_hold" to 6.5, "opener_rods" to 3.0, "opener_ms" to 1500.0, "opener_dist" to 4.5, "opener_dist_hit" to 3.5, "edge_push" to 1.0, "crit_entry" to 1.0, "crit_lead" to 7.0,
         "reset_hits" to 3.0, "low_hp" to 6.0, "def_gap" to 1.0, "gap_hp" to 10.0,
         // share of the hook-flight + ping lead the rod aim uses
         "rod_lead" to 0.8,
