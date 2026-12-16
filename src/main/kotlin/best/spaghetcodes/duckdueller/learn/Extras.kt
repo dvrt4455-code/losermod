@@ -57,7 +57,7 @@ object Extras {
             "held=$held rodBusy=${RodState.busy()} usingItem=${p.isUsingItem} clicks/s=$clicks1s clicksThisTick=$clicksTick " +
             "rush=${rushTicks > 0} dodge=$dodgeDir/$dodgeTicks tacticsKeys=${Movement.learnedControl} dist=$dist " +
             "speed=${"%.3f".format(java.util.Locale.ROOT, Math.hypot(p.posX - p.lastTickPosX, p.posZ - p.lastTickPosZ))} " +
-            "ping=${try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }} " +
+            "ping~${Ping.ms}ms(measured) " +
             "recent: ${if (ev.isEmpty()) "none" else ev}"
         best.spaghetcodes.duckdueller.bot.DebugLog.flag(msg)
         hudEvent = "LAGBACK #$lagbacks"; hudEventUntil = now + 1500
@@ -80,11 +80,18 @@ object Extras {
     private var arBaits = 0
     private var arCloseAtCast = 0.0
     private var tickNo = 0
+    // trades: ticks since they last hit us (a rod hit that comes with one of theirs is even, not an opening)
+    private var sinceSelfHit = 99
+    private var roddedTicks = 0          // their rod just got us: out of their line, rod back as they come in
+    private var rodBackDone = false
+    private var meetDone = false         // one sidestep per rush
+    private var lastOpenerSeen = 0L
 
     fun reset() {
         lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
-        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; lagbacks = 0; recent.clear()
+        arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0;
+        sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
         Plan.reset()
         if (oddsLoaded) saveOdds()
         matchOdds[0] = Odds(); matchOdds[1] = Odds(); matchOdds[2] = Odds(); pendingCast = -1
@@ -162,6 +169,13 @@ object Extras {
         val oppHit = opp.hurtTime > lastOppHurt
         val selfHit = p.hurtTime > lastSelfHurt
         lastOppHurt = opp.hurtTime; lastSelfHurt = p.hurtTime
+        sinceSelfHit = if (selfHit) 0 else sinceSelfHit + 1
+        Ping.tick(p)
+        val oppHeld = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
+        // their hook on us, or flying at us from close by
+        val theirHook = opp.fishEntity
+        val theirHookOnUs = theirHook != null && (theirHook.caughtEntity === p ||
+            (Math.hypot(theirHook.posX - p.posX, theirHook.posZ - p.posZ) < 2.5 && theirHook.caughtEntity == null && !theirHook.onGround))
 
         // ---- did our rod land? (hit while the rod's still out / the hook has them, within ~0.6 s of the cast)
         val ovx0 = opp.posX - opp.lastTickPosX; val ovz0 = opp.posZ - opp.lastTickPosZ
@@ -185,8 +199,15 @@ object Extras {
         // ---- rod-hit rush
         val hook = p.fishEntity
         if (oppHit && dist > 3.2 && (hook != null || Mouse.isUsingProjectile()) && Tune.i("rodhit_rush") == 1) {
-            rushDelay = Tune.i("rodhit_delay")
-            event("rod hit -> rush")
+            // only ours if they didn't get us too: a rod trade is even, and charging in on even terms lost every one
+            // of those exchanges in the logs
+            val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs
+            if (traded) event("rod trade - even, no rush")
+            else { rushDelay = Tune.i("rodhit_delay"); event("rod hit -> rush") }
+        }
+        // they hit back while we're on the way in (and we haven't reached them): stop the charge
+        if ((rushDelay >= 0 || rushTicks > 0) && selfHit && dist > 3.4) {
+            rushDelay = -1; rushTicks = 0; event("they hit back - stop the rush")
         }
         if (rushDelay >= 0) {
             if (rushDelay == 0) { rushTicks = 12; rushDelay = -1 } else rushDelay--
@@ -207,6 +228,9 @@ object Extras {
         val closing = -((ovx - svx) * ux + (ovz - svz) * uz)          // how fast the gap shrinks, blocks/tick
         val theirLat = Math.abs(ovx * -uz + ovz * ux)                 // their sideways speed (strafing in?)
         if (dist > 9.0) arArmed = true
+        // every new opener is a new exchange: the anti-rush rod is ready again
+        if (Plan.openerAt != lastOpenerSeen) { lastOpenerSeen = Plan.openerAt; if (dist > 5.0) arArmed = true }
+        if (dist > 7.0) meetDone = false
         if (arAt >= 0) {
             val since = tickNo - arAt
             if (oppHit) { arHits++; arAt = -1; event("anti-rush rod landed") }   // the rod-hit rush takes over
@@ -220,12 +244,13 @@ object Extras {
         }
         val oppItem = opp.heldItem?.unlocalizedName?.lowercase() ?: ""
         val misses = arTries - arHits - arBaits
-        val readsUs = arBaits >= 1 || (misses >= 2 && arHits == 0)    // this player dodges/baits it: leave it
+        val readsUs = arBaits >= 2 || (misses >= 3 && arHits == 0)    // this player dodges/baits it: leave it
         if (arArmed && arAt < 0 && !readsUs && opp.isSprinting && oppItem.contains("sword") && opp.fishEntity == null &&
             opp.hurtTime == 0 && theirLat < 0.12 && closing >= Tune.p("ar_close") && !RodState.busy() && !Plan.eating() &&
             !Mouse.isUsingProjectile() && !rushing()) {
             // the rod round trip (switch, cast, swap back) is ~6 ticks: cast while they're still that far out of reach
-            val castMin = 3.0 + closing * 6.0
+            // (what we see of them is ~ping old: they're really that much further along)
+            val castMin = 3.0 + Ping.extra() + closing * (6.0 + Ping.ticks())
             if (dist in castMin..minOf(castMin + Tune.p("ar_window"), 8.5)) {
                 arArmed = false
                 if (Math.random() < Tune.p("ar_use")) {
@@ -246,6 +271,33 @@ object Extras {
             (DuckDueller.bot as? Rod)?.useRod()
             hitsInARow = 0
             event("combo escape rod")
+        }
+
+        // ---- their rod got us: don't walk into the follow-up. Out of their line, and rod them back as they come in
+        // while they're still switching off the rod
+        if (selfHit && dist > 3.3 && (oppHeld.contains("fishing") || theirHook?.caughtEntity === p)) {
+            roddedTicks = 14; rodBackDone = false
+            if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 8 }
+            Plan.hold(14)
+            event("rodded - out of their line")
+        }
+        if (roddedTicks > 0) {
+            roddedTicks--
+            if (!rodBackDone && closing > 0.08 && dist in (3.6 + Ping.extra())..6.5 && oppHeld.contains("fishing") &&
+                !RodState.busy() && !Mouse.isUsingProjectile() && !Plan.eating() && !rushing()) {
+                rodBackDone = true
+                (DuckDueller.bot as? Rod)?.useRod()
+                event("rod back")
+            }
+        }
+        // ---- a rush with no anti-rush rod on it: don't run into it - stop, sidestep their line, swing as they arrive
+        val meetD = Tune.p("meet_dist") + Ping.extra()
+        if (!meetDone && arAt < 0 && opp.isSprinting && oppHeld.contains("sword") && closing >= Tune.p("ar_close") * 0.8 &&
+            dist in meetD..(meetD + 1.2) && !rushing() && Plan.phase != Plan.Phase.FIGHT) {
+            meetDone = true
+            if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 5 }
+            Plan.hold(8)
+            event("meet the rush: sidestep")
         }
 
         // ---- rod dodge

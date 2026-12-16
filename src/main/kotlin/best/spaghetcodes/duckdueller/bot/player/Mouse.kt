@@ -90,7 +90,7 @@ object Mouse {
     private fun rodLeadYaw(): Float {
         val p = DuckDueller.mc.thePlayer ?: return 0f
         val o = DuckDueller.bot?.opponent() ?: return 0f
-        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val ping = best.spaghetcodes.duckdueller.learn.Ping.leadMs(p)
         // their sideways speed, smoothed over 2 ticks (a single tick of interpolated movement is jumpy)
         val n = strafeHist.size
         val vx = (if (n >= 3) (strafeHist[n - 1][0] - strafeHist[n - 3][0]) / 2.0 else o.posX - o.lastTickPosX).coerceIn(-0.45, 0.45)
@@ -122,7 +122,7 @@ object Mouse {
         val p = DuckDueller.mc.thePlayer ?: return 0f
         val o = DuckDueller.bot?.opponent() ?: return 0f
         if (o.onGround) return 0f
-        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val ping = best.spaghetcodes.duckdueller.learn.Ping.leadMs(p)
         val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
         val flat = kotlin.math.sqrt(dx * dx + dz * dz)
         if (flat < 1.0) return 0f
@@ -182,7 +182,7 @@ object Mouse {
         if (o.onGround) return 0f
         val dx = o.posX - p.posX; val dz = o.posZ - p.posZ
         if (dx * dx + dz * dz > 36.0) return 0f
-        val ping = try { DuckDueller.mc.netHandler?.getPlayerInfo(p.uniqueID)?.responseTime ?: 0 } catch (e: Exception) { 0 }
+        val ping = best.spaghetcodes.duckdueller.learn.Ping.leadMs(p)
         val vx = (o.posX - o.lastTickPosX).coerceIn(-0.5, 0.5)
         val vz = (o.posZ - o.lastTickPosZ).coerceIn(-0.5, 0.5)
         val t = (1.0 + ping.coerceIn(0, 300) / 100.0).coerceAtMost(ticksToLand(o)) *
