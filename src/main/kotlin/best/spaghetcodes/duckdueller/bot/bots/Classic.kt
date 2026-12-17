@@ -461,6 +461,8 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     moveMode = m
                     moveModeUntil = now + RandomUtils.randomIntInRange(800, 2000)
                 }
+                // walking at a drawn bow: zig-zag so the arrow misses (a straight walk-in took a full-charge arrow)
+                if (T.i("bow_zig") == 1 && oItem.contains("bow") && BowBrain.drawingAtUs(oF) && distance in 3f..25f) moveMode = 2
                 when (moveMode) {
                     1 -> { movePriority[0] = 0; movePriority[1] = 0; randomStrafe = false; clear = true }
                     2 -> {

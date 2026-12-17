@@ -888,7 +888,14 @@ object Plan {
         if (following()) {
             if (selfHit) { followUntil = 0L; Extras.note("they hit us on the way in - stop the follow") }
             else if (Tune.i("follow_vs_rod") != 1 && (oppItem.contains("fishing") || opp.fishEntity != null)) { followUntil = 0L; Extras.note("they went to the rod - stop the follow") }
-            else if (dist <= Tune.p("follow_dist") + 0.3) { requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)); followUntil = 0L }
+            else if (dist <= Tune.p("follow_dist") + 0.3) {
+                // the logs: rods landed 8-30 times a game but only 2-18 hp dealt - the walk-in ended in a close rod
+                // (now blocked under the rod floor) or nothing. Arrived while our rod is still fresh: sword in.
+                if (!requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)) && Tune.i("follow_sword") == 1 &&
+                    tickNo - ourRodLandedTick <= Tune.i("follow_sword_ticks") && p.hurtTime == 0)
+                    enter("rod landed", p, opp)
+                followUntil = 0L
+            }
             else spacingNow = false
         }
 
