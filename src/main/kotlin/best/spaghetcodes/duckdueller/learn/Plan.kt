@@ -390,7 +390,7 @@ object Plan {
     fun followIn(dist: Double): Boolean {
         if (Tune.i("follow_in") != 1 || dist > Tune.p("follow_max") || eating()) return false
         if (Tune.i("follow_vs_rod") != 1 && (lastOppItem.contains("fishing") || theirHookOut)) { Extras.note("rod landed from %.1f - they're on the rod, don't walk into it".format(java.util.Locale.ROOT, dist)); return false }
-        followUntil = System.currentTimeMillis() + 900
+        followUntil = System.currentTimeMillis() + (if (dist > 5.5) 1200 else 900)
         Extras.note("rod landed from %.1f - follow it in to %.1f, close rod".format(java.util.Locale.ROOT, dist, Tune.p("follow_dist")))
         return true
     }
@@ -444,8 +444,9 @@ object Plan {
     fun backOff(dist: Float) = spacingNow
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
-        // walking a landed rod in: the next rod comes at ~4 (requested on arrival), not on the way
-        !following() &&
+        // walking a landed rod in: the next rod comes at ~4 (requested on arrival). From further out (a big rod from
+        // 6-8) rods keep going on the way in - press them with rod after rod, don't give the distance back
+        !(following() && (Tune.i("press_rods") == 0 || dist < Tune.p("follow_dist") + 1.5)) &&
         // no standing and rodding between the close-rod distance and their reach (they hit us there, with our delay)
         !(Tune.i("no_mid_rod") == 1 && dist > Tune.p("follow_dist") + 0.6 && dist < noRodTop()) &&
         // we're the open one (in the air going up, flinching) and they're in reach: cover, no new rod
