@@ -79,6 +79,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     }
 
     var tapping = false
+    private var lastHurtTime = 0
+    private var jrWait = -1
+    private var jrTicks = 0
+    private var hitFlipSide = 0
+    private var hitFlipTicks = 0
     private var steppingBack = false
     private var nextBowAt = 0L
     private var nextClipRodAt = 0L
@@ -176,6 +181,32 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
 
             val distance = EntityUtils.getDistanceNoY(mc.thePlayer, opponent())
+
+            // ---- jump reset + strafe switch on a sword hit up close (21% of the hp lost 05:35-05:43 came from the
+            // 2nd+ hit of their combos). The jump is timed off our own client seeing the hit, so our delay doesn't
+            // matter. Not while backing off (we want that distance), not vs bow / rod hits.
+            run {
+                val T = best.spaghetcodes.duckdueller.learn.Tune
+                val me = mc.thePlayer; val o = opponent()!!
+                val ht = me.hurtTime
+                val newHit = ht > lastHurtTime && ht >= 8
+                lastHurtTime = ht
+                val swordHit = o.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true && distance < 4.5
+                if (newHit && swordHit && !backingOff && !best.spaghetcodes.duckdueller.learn.Plan.eating() && !Mouse.isUsingProjectile()) {
+                    if (T.i("jump_reset") == 1 && me.onGround && Math.random() < T.p("jump_reset_rate")) {
+                        jrWait = RandomUtils.randomIntInRange(0, T.i("jump_reset_jitter"))
+                        best.spaghetcodes.duckdueller.learn.Extras.note("jump reset")
+                    }
+                    if (T.i("hit_strafe_flip") == 1) {
+                        hitFlipSide = if (Movement.left()) 1 else if (Movement.right()) -1 else (if (Math.random() < 0.5) -1 else 1)
+                        hitFlipTicks = RandomUtils.randomIntInRange(4, 8)
+                    }
+                }
+                if (jrWait >= 0) {
+                    if (jrWait == 0) { jrTicks = 2; jrWait = -1 } else jrWait--
+                }
+                if (jrTicks > 0) { jrTicks--; needJump = true; Movement.startJumping(); if (!Movement.learnedControl) Movement.startForward() }
+            }
 
             if (distance < (DuckDueller.config?.maxDistanceLook ?: 150)) {
                 Mouse.startTracking()
@@ -515,6 +546,13 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     clear = false; randomStrafe = false
                     if (side > 0) movePriority[1] += 11 else movePriority[0] += 11
                 }
+            }
+
+            // just got hit up close: switch strafe direction so their next swing has to re-aim across our delayed spot
+            if (hitFlipTicks > 0) {
+                hitFlipTicks--
+                clear = false; randomStrafe = false
+                if (hitFlipSide < 0) movePriority[0] += 11 else movePriority[1] += 11
             }
 
             // their rod flying at us: step out of its line (Extras, tuned)
