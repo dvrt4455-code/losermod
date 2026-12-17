@@ -415,7 +415,7 @@ object Extras {
             // only ours if they didn't get us too: a rod trade is even, and charging in on even terms lost every one
             // of those exchanges in the logs
             val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs
-            if (traded) event("rod trade - even, no rush")
+            if (traded) { if (!(Tune.i("trade_follow") == 1 && p.hurtTime == 0 && Plan.followIn(dist))) event("rod trade - even, no rush") }
             // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
             // those pushes): the landed rod is free knockback, keep rodding
             else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) { if (!Plan.followIn(dist)) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist)) }

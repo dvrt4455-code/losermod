@@ -32,6 +32,11 @@ interface Rod {
             val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent(); val p = mc_.thePlayer
             if (o != null && p != null) {
                 val d = Math.hypot(o.posX - p.posX, o.posZ - p.posZ)
+                if (best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(d)) {
+                    val now = System.currentTimeMillis()
+                    if (now - RodState.lastCloseNote > 1000) { RodState.lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f - inside where they hit us from".format(java.util.Locale.ROOT, d)) }
+                    return
+                }
                 if (best.spaghetcodes.duckdueller.learn.Plan.closeExchange(d)) {
                     val now = System.currentTimeMillis()
                     if (now - RodState.lastCloseNote > 1000) { RodState.lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f mid-exchange - sword / back out first".format(java.util.Locale.ROOT, d)) }

@@ -477,6 +477,19 @@ object Mouse {
 
                 // strafe-jumpers: lead their locked-in air path with the sword aim
                 if (!_runningAway && !_usingPotion && !_usingProjectile && !rodAiming) rotations[0] += airLeadYaw()
+                // sword up close: keep the pitch on their body (chest to head) - it drifted to 45-55 deg (their feet)
+                if (!_runningAway && !_usingPotion && !_usingProjectile && !rodAiming && best.spaghetcodes.duckdueller.learn.Tune.i("close_pitch_clamp") == 1) {
+                    val pl = DuckDueller.mc.thePlayer; val o = DuckDueller.bot?.opponent()
+                    if (pl != null && o != null) {
+                        val flat = Math.hypot(o.posX - pl.posX, o.posZ - pl.posZ)
+                        if (flat in 0.8..3.5) {
+                            val eye = pl.posY + pl.eyeHeight
+                            val low = (-Math.toDegrees(kotlin.math.atan2(o.posY + 0.9 - eye, flat))).toFloat()
+                            val high = (-Math.toDegrees(kotlin.math.atan2(o.posY + 1.8 - eye, flat))).toFloat()
+                            rotations[1] = rotations[1].coerceIn(minOf(high, low), maxOf(high, low))
+                        }
+                    }
+                }
 
                 // the clip's rod: same smooth camera as the sword (no fast rod swing, no snap back after the cast) -
                 // the target just shifts a little: small lead, kept on their body, the learned miss correction
