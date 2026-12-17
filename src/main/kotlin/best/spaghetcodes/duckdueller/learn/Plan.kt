@@ -896,7 +896,8 @@ object Plan {
             if (why != null) { backOutTicks = Tune.i("hit_out_ticks"); Extras.note(why) }
         }
         if (backOutTicks > 0) {
-            if (dist >= Tune.p("close_norod_dist") + 0.8) backOutTicks = 0
+            // the clips: after the hits he leaves all the way to rod range (8+), not a step back into their reach
+            if (dist >= (if (Tune.i("out_far") == 1) noRodTop() + 0.5 else Tune.p("close_norod_dist") + 0.8)) backOutTicks = 0
             else if (!wallBehind && !dropRightBehind) spacingNow = true
         }
 
