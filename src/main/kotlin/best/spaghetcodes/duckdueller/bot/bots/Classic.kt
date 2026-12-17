@@ -20,11 +20,24 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     private var rodStillSide = if (RandomUtils.randomBool()) 1 else -1
     // movement flow: not one move all game. Every ~0.8-2 s pick how to move: circle-strafe, head on (straight at
     // them, no A/D) or zig-zag (short A/D swaps), weighted by what's going on. Dodges / edges / arrows still win.
+    // rod tempo: ~2.3/s is a base, not a metronome - stretches of fast rods and slower ones, re-picked every 1.5-3 s
+    private var rodTempo = 1.0
+    private var rodTempoUntil = 0L
     private var moveMode = 0              // 0 strafe, 1 head on, 2 zig-zag
     private var moveModeUntil = 0L
     private var zigSide = 1
     private var zigTicks = 0
     private val moveModeNames = arrayOf("strafe", "head on", "zig-zag")
+    private fun tempoNow(): Double {
+        val T = best.spaghetcodes.duckdueller.learn.Tune
+        if (T.i("rod_tempo") == 0) return 1.0
+        val now = System.currentTimeMillis()
+        if (now >= rodTempoUntil) {
+            rodTempo = T.p("tempo_min") + Math.random() * (T.p("tempo_max") - T.p("tempo_min"))
+            rodTempoUntil = now + RandomUtils.randomIntInRange(1500, 3000)
+        }
+        return rodTempo
+    }
 
     override fun getName(): String {
         return "Classic"
@@ -310,7 +323,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     nextClipRodAt = System.currentTimeMillis() + ((if (distance > 4.5 || plan.closeRodsLanding()) maxOf(160, T.jit("rod_rhythm_far", 0.3)) else maxOf(220, T.jit("rod_rhythm_close", 0.3))) *
                         // low odds only slow the close ones (a miss at range costs almost nothing); after a few misses
                         // the rhythm gets mixed up so it isn't a steady back-and-forth
-                        (if (chance < 0.25 && distance <= 4.5) 2.0 else 1.0) * plan.gapMul(distance)).toLong()
+                        (if (chance < 0.25 && distance <= 4.5) 2.0 else 1.0) * plan.gapMul(distance) * tempoNow()).toLong()
                 }
             }
 
