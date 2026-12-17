@@ -814,7 +814,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_first_margin": (1, -2, 5, 1),      # ticks of spare time needed beyond the rod round trip
     "follow_in": (1, 0, 1, 1),              # rod landed from 5-7: walk up behind it and throw the close rod
     "follow_dist": (4.0, 3.4, 4.8, 0.2),    # how close the follow-in goes before the close rod
-    "no_mid_rod": (1, 0, 1, 1),             # no standing and rodding between follow_dist and their reach
+    "no_mid_rod": (0, 0, 1, 1),             # no standing and rodding between follow_dist and their reach
     "hit_out": (1, 0, 1, 1),                # after our hit (they recover) / losing the trade: back out, don't press
     "hit_out_hits": (2, 1, 4, 1),           # hits in a row before backing out even mid-combo
     "hit_out_ticks": (8, 4, 40, 2),         # ticks it backs out for
@@ -852,6 +852,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "dodge_range": (10.0, 6.0, 12.0, 0.5),  # react to a flying hook from this far (was 6: too late)
     "dodge_cone": (0.88, 0.8, 0.97, 0.01),  # how straight at us the hook must be heading
     "rod_fast": (1, 0, 1, 1),  # Jack pace: tighter rod swaps / cast timing
+    "miss_pause": (0, 0, 1, 1),  # pause rods / pressing after a miss (user: no)
+    "rod_cancel_dist": (3.0, 2.0, 4.5, 0.25),  # call a rod off only if they step inside this
+    "ride_always": (1, 0, 1, 1),  # always hold the rod until the hook arrives (else close rods were swapped away = dead hook)
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
@@ -879,7 +882,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",

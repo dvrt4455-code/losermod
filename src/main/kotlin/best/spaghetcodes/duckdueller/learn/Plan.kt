@@ -420,7 +420,7 @@ object Plan {
     fun mayCancelRod() = System.currentTimeMillis() > forcedRodUntil
     fun forceRod() { forcedRodUntil = System.currentTimeMillis() + 700 }
     /** they've stepped inside their reach while our rod is still coming out: back to the sword */
-    fun cancelRodNow(dist: Double) = mayCancelRod() && dist < danger() && lastClosing > 0.03 && !lastOppItem.contains("bow")
+    fun cancelRodNow(dist: Double) = mayCancelRod() && dist < (if (Tune.i("miss_pause") == 0) Tune.p("rod_cancel_dist") else danger()) && lastClosing > 0.03 && !lastOppItem.contains("bow")
     /** where the opener holds: out of their reach, at least the usual hold distance */
     private fun holdDist(): Double {
         val base = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
@@ -538,13 +538,13 @@ object Plan {
             return
         }
         RodState.castAt = 0L
-        if (dist < 7.5) noPressUntil = System.currentTimeMillis() + Tune.i("miss_hold_ms")
+        if (dist < 7.5 && Tune.i("miss_pause") == 1) noPressUntil = System.currentTimeMillis() + Tune.i("miss_hold_ms")
         if (pendingEntry != null) { Extras.note("rod first missed - no entry ($pendingEntry)"); pendingEntry = null }
         if (dist < 7.0) missStreak++
         lastMissDist = lastDist
         bumpInit(-(if (lastDist < danger() + 1.0) Tune.p("init_miss_close") else Tune.p("init_miss_far")))
         // a miss up close: they know the sword is away for a moment and walk in. Sword up, watch them
-        if (dist < 7.0 && (lastOppSword || lastClosing > 0.05)) {
+        if (Tune.i("miss_pause") == 1 && dist < 7.0 && (lastOppSword || lastClosing > 0.05)) {
             noRodUntil = System.currentTimeMillis() + 450 + Ping.ms
             Extras.note("rod missed up close - sword up, watch them" + if (missStreak >= 2) " (missed $missStreak in a row: waiting for a clean moment)" else "")
         }
@@ -569,7 +569,7 @@ object Plan {
      *  (the hit-then-rod window right after the hit is a separate rule and still allowed) */
     fun rhythmRods(oppHealth: Float) = !(phase == Phase.FIGHT && sinceOurHit in 6..14 && lastDist > 4.0) || oppHealth <= 4f
     /** after a few missed rods: mix the rhythm up (longer, uneven gaps) so it isn't a steady back-and-forth */
-    fun gapMul(dist: Float = 0f) = if (holdSince >= 0 && dist < 6f && !closeRodsLanding()) 1.0 + Math.random() * 0.8 else 1.0
+    fun gapMul(dist: Float = 0f) = if (Tune.i("miss_pause") == 1 && holdSince >= 0 && dist < 6f && !closeRodsLanding()) 1.0 + Math.random() * 0.8 else 1.0
     @Volatile private var lastDist = 99.0
     fun eating() = System.currentTimeMillis() < eatingUntil
 
@@ -921,7 +921,7 @@ object Plan {
             val open = openingNow(opp, dist, oppItem) != null
             when {
                 open && dist <= 4.8 && (phase == Phase.OPENER || phase == Phase.RESET) -> enter("sword up and they're open - jump in", p, opp)
-                !following() && dist < noRodTop() + 0.2 && !wallBehind && !dropRightBehind -> {
+                Tune.i("no_mid_rod") == 1 && !following() && dist < noRodTop() + 0.2 && !wallBehind && !dropRightBehind -> {
                     commitBack = 6; Extras.note("sword up at %.1f inside their reach - step back, then rod".format(java.util.Locale.ROOT, dist)) }
                 else -> requestRod("sword up 0.25s, they didn't come - rod")
             }
