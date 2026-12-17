@@ -817,7 +817,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "no_mid_rod": (1, 0, 1, 1),             # no standing and rodding between follow_dist and their reach
     "hit_out": (1, 0, 1, 1),                # after our hit (they recover) / losing the trade: back out, don't press
     "hit_out_hits": (2, 1, 4, 1),           # hits in a row before backing out even mid-combo
-    "hit_out_ticks": (25, 4, 16, 2),         # ticks it backs out for
+    "hit_out_ticks": (25, 4, 40, 2),         # ticks it backs out for
     "close_norod": (1, 0, 1, 1),            # no rods inside close_norod_dist while a sword exchange is on
     "close_norod_dist": (3.5, 3.0, 4.2, 0.1),
     "bow_entry_dist": (9, 6, 14, 1),        # they're on the bow: go in only from this close
