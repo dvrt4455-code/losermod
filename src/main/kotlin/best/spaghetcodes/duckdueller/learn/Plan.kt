@@ -449,6 +449,9 @@ object Plan {
         !(following() && (Tune.i("press_rods") == 0 || dist < Tune.p("follow_dist") + 1.5)) &&
         // no standing and rodding between the close-rod distance and their reach (they hit us there, with our delay)
         !(Tune.i("no_mid_rod") == 1 && dist > Tune.p("follow_dist") + 0.6 && dist < noRodTop()) &&
+        // the logs (04:38 loss): rods started at 3.7-4.3 at someone on the sword who wasn't flying away = held the rod
+        // through their swing, 3 times, -6 hp. Under rod_floor only while our hit is carrying them away
+        !(dist < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1) &&
         // we're the open one (in the air going up, flinching) and they're in reach: cover, no new rod
         !(coverNow && dist < danger()) &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
@@ -528,7 +531,7 @@ object Plan {
     fun comboOn() = sinceOurHit <= Tune.i("combo_ticks") && sinceOurHit < sinceTheirHit && lastDist < Tune.p("combo_rod_dist")
     /** the combo just ended the clip way: our hit carried them out of reach - rod them on the way out, right now */
     fun comboEndRod() = swordHit && sinceOurHit in 1..Tune.i("rw_after_ticks") + 3 && sinceOurHit < sinceTheirHit &&
-        lastDist >= Tune.p("combo_rod_dist") && lastDist <= 5.5 && lastClosing < -0.05 && !eating()
+        lastDist >= Tune.p("combo_rod_dist") && lastDist <= 5.5 && lastClosing < (if (lastDist < Tune.p("rod_floor")) -0.15 else -0.05) && !eating()
     /** a sword exchange is on and we're in sword range: no rhythm rods (they cost hits and the sword aim) */
     fun swordRange(dist: Float) = (phase == Phase.FIGHT || phase == Phase.ENTRY) && dist < 3.6f
     fun ourHitAgo() = sinceOurHit
