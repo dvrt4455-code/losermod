@@ -371,7 +371,7 @@ object Plan {
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
     /** our hook is still in the air: don't walk in on a rod that may miss (strafe/hold until we know) */
     fun hookWait() = Tune.i("hook_wait") == 1 && (phase == Phase.OPENER || phase == Phase.RESET) && RodState.inFlight()
-    fun holdOff(dist: Float) = !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
+    fun holdOff(dist: Float) = (rushHold > 0 && dist >= 4.0f) || !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
         dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
     private fun pressDist() = maxOf(noRodTop() + 0.2, danger() + 0.4, 4.6)
@@ -432,7 +432,8 @@ object Plan {
     fun mayCancelRod() = System.currentTimeMillis() > forcedRodUntil
     fun forceRod() { forcedRodUntil = System.currentTimeMillis() + 700 }
     /** they've stepped inside their reach while our rod is still coming out: back to the sword */
-    fun cancelRodNow(dist: Double) = mayCancelRod() && dist < (if (Tune.i("miss_pause") == 0) Tune.p("rod_cancel_dist") else danger()) && lastClosing > 0.03 && !lastOppItem.contains("bow")
+    fun cancelRodNow(dist: Double) = mayCancelRod() && (dist < (if (Tune.i("miss_pause") == 0) Tune.p("rod_cancel_dist") else danger()) ||
+        Tune.i("zone_all") == 1 && floorBlock(dist)) && lastClosing > 0.03 && !lastOppItem.contains("bow")
     /** where the opener holds: out of their reach, at least the usual hold distance */
     private fun holdDist(): Double {
         val base = maxOf(Tune.p("opener_hold") + Ping.extra(), danger() + 0.8)
@@ -526,6 +527,7 @@ object Plan {
      *  on our screen with our delay - the last 10 games: ~8 hp lost per 1 dealt out there, much of it holding the rod) */
     fun floorBlock(d: Double) = d < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1 && turnedTicks == 0 && sinceOurHit > 8
     private var zoneNoteAt = -99
+    private var rushHold = 0
     private fun requestRod(why: String): Boolean {
         if (why.startsWith("opening:") && (RodState.busy() || Mouse.isUsingProjectile())) return false
         val now = System.currentTimeMillis()
@@ -965,11 +967,21 @@ object Plan {
         // ---- the band (inside where they hit us from, outside our sword): never stand or rod here. They come in ->
         // meet them (they run into our swing); they don't -> slide out diagonally past it, then the rods go again
         val opener = phase == Phase.OPENER || phase == Phase.RESET
+        // ---- they charge us from rod range: walking forward into it cost 12 hp for 3 dealt in the 05:15-05:21
+        // games (their delayed reach meets us first). Stop the forward walk (strafe on, rod from out here); once they
+        // cross rod_floor the zone below commits us in on our timing.
+        if (rushHold > 0) rushHold--
+        if (Tune.i("rush_hold") == 1 && lastOppSword && turnedTicks == 0 && closing > Tune.p("rush_hold_closing") &&
+            dist >= Tune.p("rod_floor") && dist < Tune.p("rush_hold_max") && tickNo - ourRodLandedTick > 6) {
+            if (rushHold == 0) Extras.note("they charge from %.1f - stop walking in, let them come".format(java.util.Locale.ROOT, dist))
+            rushHold = 4
+            if (following()) followUntil = 0L
+        }
         // ---- the zone (fight_dist .. rod_floor) at someone sword-up and facing us: never stand, strafe in place, rod
         // or slowly back up here. They come / our rod just landed -> commit in (under 3 we win the trades); they
         // don't -> leave diagonally past rod_floor, then rod from there.
         if (Tune.i("zone_all") == 1 && opener && lastOppSword && meetTicks == 0 && turnedTicks == 0 && !following() &&
-            dist > Tune.p("fight_dist") && dist < Tune.p("rod_floor") && !RodState.busy() && !eating()) {
+            dist > Tune.p("fight_dist") && dist < Tune.p("rod_floor") && !eating()) {
             val fresh = tickNo - ourRodLandedTick <= Tune.i("follow_sword_ticks")
             if ((closing > 0.05 || fresh) && p.hurtTime == 0) {
                 if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter(if (fresh) "rod landed" else "in their range - commit", p, opp) }
@@ -993,7 +1005,10 @@ object Plan {
             spaceRun = 0; backOutTicks = 0; commitBack = 0; counterTicks = 10
             val why = "they come at the back-out (%.1f) - stop backing, meet them".format(java.util.Locale.ROOT, dist)
             meet(why, p, opp)
-            if (meetTicks == 0) { meetTicks = 8; Extras.note("they come at the back-out (%.1f) - stop backing, stand and strafe".format(java.util.Locale.ROOT, dist)) }
+            if (meetTicks == 0) {
+                if (Tune.i("zone_all") == 1 && dist < Tune.p("rod_floor") && p.hurtTime == 0) enter("in their range - commit", p, opp)
+                if (meetTicks == 0 && phase != Phase.ENTRY) { meetTicks = 8; Extras.note("they come at the back-out (%.1f) - stop backing, stand and strafe".format(java.util.Locale.ROOT, dist)) }
+            }
         }
         if (meetTicks > 0) { meetTicks--; spacingNow = false }
         // backing out: tap A / D at an angle (they have to re-aim across our delayed position), open side only if one
