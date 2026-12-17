@@ -54,7 +54,7 @@ interface Rod {
         // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
         val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
         // Jack's pace (~2.3 rods/s): tighter swaps and cast, the hook still held exactly until it gets there
-        val fast = quick && T.i("rod_fast") == 1
+        val fast = quick && best.spaghetcodes.duckdueller.learn.Tune.i("rod_fast") == 1
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
