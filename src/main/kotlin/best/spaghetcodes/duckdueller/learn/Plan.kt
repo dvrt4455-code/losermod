@@ -360,7 +360,7 @@ object Plan {
     /** our hook is still in the air: don't walk in on a rod that may miss (strafe/hold until we know) */
     fun hookWait() = Tune.i("hook_wait") == 1 && (phase == Phase.OPENER || phase == Phase.RESET) && RodState.inFlight()
     fun holdOff(dist: Float) = !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))))
+        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
     private fun pressDist() = maxOf(noRodTop() + 0.2, danger() + 0.4, 4.6)
     /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
