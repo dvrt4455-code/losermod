@@ -130,7 +130,12 @@ interface Rod {
                 Mouse.swordSnapUntil = System.currentTimeMillis() + 350
             } else Mouse.rodSettleUntil = System.currentTimeMillis() + RandomUtils.randomIntInRange(200, 300)
         }, RandomUtils.randomIntInRange(30, 70))
-        TimeUtils.setTimeout(fun () {
+        val backMs = maxOf(r + if (quick) T.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400), rideMs).toLong()
+        val castAt = System.currentTimeMillis()
+        // a hook that has clearly missed (gone, on the ground, or already past them) is reeled in at once at 4-7.5
+        // blocks: holding a dead rod there is time they can hit us and we can't hit back
+        val earlyOk = T.i("early_reel") == 1 && castD in 4.0..7.5
+        fun swapBack() {
             if (mc_.thePlayer.heldItem != null && !mc_.thePlayer.heldItem.unlocalizedName.lowercase().contains("bow")) {
                 Inventory.setInvItem("sword")
                 HumanCheck.rodBack()
@@ -141,7 +146,27 @@ interface Rod {
                     Mouse.startLeftAC()
                 }
             }, if (quick) RandomUtils.randomIntInRange(30, 70) else RandomUtils.randomIntInRange(100, 150))
-        }, maxOf(r + if (quick) T.jit("rod_back", 0.5) else RandomUtils.randomIntInRange(250, 400), rideMs))
+        }
+        var hookSeen = false
+        fun hookDone(): Boolean {
+            val pl = mc_.thePlayer ?: return true
+            // (with our delay the hook shows up late: no hook yet isn't a miss, only one that was out and is gone)
+            val h = pl.fishEntity ?: return hookSeen
+            hookSeen = true
+            if (h.caughtEntity != null || h.onGround || h.isInWater) return true
+            return Math.hypot(h.posX - pl.posX, h.posZ - pl.posZ) > castD + 1.2
+        }
+        fun poll() {
+            val el = System.currentTimeMillis() - castAt
+            if (el >= backMs) { swapBack(); return }
+            if (earlyOk && el >= r + 120 && hookDone()) {
+                val h = mc_.thePlayer?.fishEntity
+                if (h?.caughtEntity == null) best.spaghetcodes.duckdueller.learn.Extras.note("hook missed at %.1f - reel in early".format(java.util.Locale.ROOT, castD))
+                swapBack(); return
+            }
+            TimeUtils.setTimeout(fun () { poll() }, 50)
+        }
+        TimeUtils.setTimeout(fun () { poll() }, minOf(backMs, (r + 120).toLong()).toInt())
     }
 
 }

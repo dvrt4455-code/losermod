@@ -413,6 +413,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 }
             }
 
+            // backing out after a hit: diagonally (S + the open side), never a straight line a sprinter just runs down
+            plan.backOutSide().let { side ->
+                if (side != 0 && backingOff) { clear = false; randomStrafe = false; if (side < 0) movePriority[0] += 9 else movePriority[1] += 9 }
+            }
+
             // arrows: dodge one that's going to hit, zig-zag while they draw, juke when they let go (BowBrain)
             if (distance > 4) {
                 val cur = if (Movement.left()) -1 else if (Movement.right()) 1 else 0

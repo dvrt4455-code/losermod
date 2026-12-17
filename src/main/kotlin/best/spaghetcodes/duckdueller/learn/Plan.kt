@@ -160,7 +160,7 @@ object Plan {
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
-        theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; nearTicks = 0; rodTicks = 0; nearCasts = 0
+        theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; counterTicks = 0; noRodTopNow = Tune.p("norod_top").coerceAtMost(6.4); nearTicks = 0; rodTicks = 0; nearCasts = 0
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
@@ -418,7 +418,7 @@ object Plan {
         // walking a landed rod in: the next rod comes at ~4 (requested on arrival), not on the way
         !following() &&
         // no standing and rodding between the close-rod distance and their reach (they hit us there, with our delay)
-        !(Tune.i("no_mid_rod") == 1 && dist > Tune.p("follow_dist") + 0.6 && dist < danger()) &&
+        !(Tune.i("no_mid_rod") == 1 && dist > Tune.p("follow_dist") + 0.6 && dist < noRodTop()) &&
         // we're the open one (in the air going up, flinching) and they're in reach: cover, no new rod
         !(coverNow && dist < danger()) &&
         // just missed one close and they're on us: sword up for a moment instead of another rod into their swing
@@ -428,6 +428,14 @@ object Plan {
         !(System.currentTimeMillis() < swordFollowUntil && dist < 6f)
     @Volatile private var noRodUntil = 0L
     private var backOutTicks = 0
+    // after a counter-hit on someone chasing our back-out: no new back-out for a moment (else it turns and runs again)
+    private var counterTicks = 0
+    // top of the no-rod band: where they actually hit us from on our screen (80th percentile of their hits) + a
+    // margin; norod_top until there are a few hits. Capped under the 6.5 hold so the hold rhythm keeps going
+    @Volatile private var noRodTopNow = 6.0
+    fun noRodTop() = maxOf(danger(), noRodTopNow)
+    /** backing out: which side to slide to (-1 left, 1 right, 0 straight back) */
+    fun backOutSide() = if (backOutTicks > 0 && Tune.i("hit_out_diag") == 1) circleSideNow else 0
     private var notClosingTicks = 0
     private var swordIdle = 0
     private var commitBack = 0
@@ -567,6 +575,7 @@ object Plan {
             val med = s[s.size / 2]                               // typical hit, so one or two freak ones don't decide
             val w = minOf(1.0, reachHits.size / 4.0)
             reachNow = (med * w + reachPrior * (1 - w)).coerceIn(3.3, Tune.p("reach_cap"))
+            if (s.size >= 3) noRodTopNow = (s[minOf(s.size - 1, (s.size * 0.8).toInt())] + Tune.p("norod_margin")).coerceIn(Tune.p("follow_dist") + 1.0, 6.4)
             if (Math.abs(reachNow - reachNoted) >= 0.3) {
                 reachNoted = reachNow
                 Extras.note("they hit us from ~${"%.1f".format(java.util.Locale.ROOT, reachNow)} on our screen")
@@ -669,7 +678,7 @@ object Plan {
                     rushing -> enter("rod landed", p, opp)
                     // standing off while they bow or rod us from range only loses health: take it to them (only while
                     // they're on the bow/rod - sword "pokes" from out there are our delay, walking in on those loses)
-                    pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
+                    Tune.i("poke_entry") == 1 && pokeTicks.size >= 2 && dist > 4.5 && !oppItem.contains("sword") -> enter("they're poking us - go in", p, opp)
                     // a real opening we can get to in time: go the same tick (no extra confirmation wait)
                     Tune.i("open_on") == 1 && pendingEntry == null && p.hurtTime == 0 && !RodState.busy() && opp.fishEntity?.caughtEntity !== p &&
                         openingNow(opp, dist, oppItem)?.let { o ->
@@ -692,7 +701,10 @@ object Plan {
                         if (backRoom >= 2.5) {
                             spaceTicks = 0
                             if (tickNo - outreachNoteAt > 40) { outreachNoteAt = tickNo; Extras.note("out-reached - back out to rod range") }
-                        } else if (oppSwingAgo in 1..3) enter("out-reached - step in after their swing", p, opp)
+                        } else if (oppSwingAgo in 1..3) {
+                            if (Tune.i("outreach_step") == 1) enter("out-reached - step in after their swing", p, opp)
+                            else requestRod("out-reached, no room - rod them after their swing")
+                        }
                     // inside their reach and they're still coming: backing up is slower than their walk, standing is
                     // the worst (they hit, we can't). Step all the way in - our own movement shows on our screen at
                     // once, theirs late. Scored like any opening, so it stops if it doesn't pay against them.
@@ -827,7 +839,15 @@ object Plan {
         // ---- hit and out / losing the trade (the clips: hit, back out, rod them as they come). Pressing on after
         // the hit, or trading on while behind, is where most HP went in the logs
         if (backOutTicks > 0) backOutTicks--
-        if (Tune.i("hit_out") == 1 && backOutTicks == 0 && dist < Tune.p("close_norod_dist") + 0.3) {
+        if (counterTicks > 0) counterTicks--
+        // the exchange is over once we're well apart: the next one counts its own hits
+        if (dist > Tune.p("close_norod_dist") + 1.5) dealt = 0
+        // chased while backing out: a sprinter is faster than our backpedal, so turn and hit them as they run in
+        if (backOutTicks > 0 && Tune.i("chase_counter") == 1 && dist < Tune.p("chase_dist") && closing > 0.12 && p.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+            backOutTicks = 0; counterTicks = 10
+            Extras.note("they chase the back-out (%.1f) - turn and hit".format(java.util.Locale.ROOT, dist))
+        }
+        if (Tune.i("hit_out") == 1 && backOutTicks == 0 && counterTicks == 0 && dist < Tune.p("close_norod_dist") + 0.3) {
             val afterOurHit = swordHit && sinceOurHit in 2..20 && sinceOurHit < sinceTheirHit
             val recovered = closing > -0.03 && theirLook > 0.5
             val why = when {
