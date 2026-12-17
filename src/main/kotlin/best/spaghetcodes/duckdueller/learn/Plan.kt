@@ -526,6 +526,9 @@ object Plan {
         if (why.startsWith("opening:") && (RodState.busy() || Mouse.isUsingProjectile())) return false
         val now = System.currentTimeMillis()
         if (now - rodRequestAt < 450 || RodState.busy() || Mouse.isUsingProjectile() || eating() || bandBlocked(lastDist)) return false
+        // the rod floor applies to requested rods too (follow-in "close rod", "they walk in - rod them", "sword up - rod"
+        // all bypassed it and rodded at 3.8-4.2 into a sword)
+        if (lastDist < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1) return false
         rodRequestAt = now; rodRequested = true; Extras.note(why); return true
     }
     @Volatile private var swordHit = false             // our last hit was a sword hit (not a rod)
