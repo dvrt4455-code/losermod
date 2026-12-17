@@ -18,6 +18,13 @@ import net.minecraft.util.Vec3
 class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
     private var rodStillSide = if (RandomUtils.randomBool()) 1 else -1
+    // movement flow: not one move all game. Every ~0.8-2 s pick how to move: circle-strafe, head on (straight at
+    // them, no A/D) or zig-zag (short A/D swaps), weighted by what's going on. Dodges / edges / arrows still win.
+    private var moveMode = 0              // 0 strafe, 1 head on, 2 zig-zag
+    private var moveModeUntil = 0L
+    private var zigSide = 1
+    private var zigTicks = 0
+    private val moveModeNames = arrayOf("strafe", "head on", "zig-zag")
 
     override fun getName(): String {
         return "Classic"
@@ -422,6 +429,33 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // backing out after a hit: diagonally (S + the open side), never a straight line a sprinter just runs down
             plan.backOutSide().let { side ->
                 if (side != 0 && backingOff) { clear = false; randomStrafe = false; if (side < 0) movePriority[0] += 9 else movePriority[1] += 9 }
+            }
+
+            if (T.i("move_flow") == 1 && !backingOff) {
+                val now = System.currentTimeMillis()
+                val oF = opponent()!!
+                val oItem = oF.heldItem?.unlocalizedName?.lowercase() ?: ""
+                if (now >= moveModeUntil) {
+                    // head on: they're on the sword and we're ahead (hp / rods) or it's a sword fight up close;
+                    // they're rodding / bowing at us: mostly strafe / zig-zag; otherwise a mix
+                    val ahead = mc.thePlayer.health >= oF.health + 2 || plan.stance == "press"
+                    var wS = T.p("mv_strafe"); var wH = T.p("mv_head"); var wZ = T.p("mv_zig")
+                    if (oItem.contains("fishing") || oItem.contains("bow")) { wS *= 1.5; wZ *= 1.5; wH *= 0.4 }
+                    else if (oItem.contains("sword") && (ahead || distance < 4.5)) wH *= 2.0
+                    val r = Math.random() * (wS + wH + wZ)
+                    val m = if (r < wS) 0 else if (r < wS + wH) 1 else 2
+                    if (m != moveMode) best.spaghetcodes.duckdueller.learn.Extras.note("move: " + moveModeNames[m])
+                    moveMode = m
+                    moveModeUntil = now + RandomUtils.randomIntInRange(800, 2000)
+                }
+                when (moveMode) {
+                    1 -> { movePriority[0] = 0; movePriority[1] = 0; randomStrafe = false; clear = true }
+                    2 -> {
+                        if (--zigTicks <= 0) { zigSide = -zigSide; zigTicks = RandomUtils.randomIntInRange(3, 7) }
+                        movePriority[0] = 0; movePriority[1] = 0; randomStrafe = false; clear = false
+                        if (zigSide < 0) movePriority[0] += 6 else movePriority[1] += 6
+                    }
+                }
             }
 
             // arrows: dodge one that's going to hit, zig-zag while they draw, juke when they let go (BowBrain)
