@@ -53,6 +53,8 @@ interface Rod {
         Mouse.rodJitter = floatArrayOf(RandomUtils.randomDoubleInRange(-0.8, 0.8).toFloat(), RandomUtils.randomDoubleInRange(-0.5, 0.5).toFloat())
         // Clip Style: the quick flick from the clips, rod up for ~0.1-0.27s then straight back to the sword
         val quick = best.spaghetcodes.duckdueller.DuckDueller.config?.clipStyle == true
+        // Jack's pace (~2.3 rods/s): tighter swaps and cast, the hook still held exactly until it gets there
+        val fast = quick && T.i("rod_fast") == 1
         Mouse.stopLeftAC()
         Mouse.setUsingProjectile(true)
         Mouse.rodAiming = true
@@ -61,11 +63,12 @@ interface Rod {
             Inventory.setInvItem("rod")
             HumanCheck.rodSwitched()
             TimeUtils.setTimeout(fun () { castRod(quick, 0) },
-                if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
+                if (fast) RandomUtils.randomIntInRange(42, 62) else if (quick) RandomUtils.randomIntInRange(55, 80) else RandomUtils.randomIntInRange(50, 90))
         }, maxOf(RandomUtils.randomIntInRange(10, 30).toLong(),
             // (a little sooner after the last swap from range, so the rhythm keeps the clips' ~2.3 rods a second even
             // with the hook held out until it lands; never under ~60ms between swaps)
-            Inventory.lastSwitch + (if (farCast()) RandomUtils.randomIntInRange(60, 90) else RandomUtils.randomIntInRange(80, 120)) - System.currentTimeMillis()).toInt())
+            Inventory.lastSwitch + (if (fast) (if (farCast()) RandomUtils.randomIntInRange(45, 65) else RandomUtils.randomIntInRange(55, 80))
+                else if (farCast()) RandomUtils.randomIntInRange(60, 90) else RandomUtils.randomIntInRange(80, 120)) - System.currentTimeMillis()).toInt())
     }
 
     /**
@@ -125,7 +128,7 @@ interface Rod {
         // ...but never inside their reach (+1 block): standing there with the rod out is where most HP went
         val rideSafe = castD > best.spaghetcodes.duckdueller.learn.Plan.theirReach() + 1.0 + best.spaghetcodes.duckdueller.learn.Ping.extra()
         if (castD >= 4.5 && !rideSafe) best.spaghetcodes.duckdueller.learn.Extras.note("rod from %.1f - inside their reach, no ride, sword back".format(castD))
-        val rideMs = if (castD >= 4.5 && rideSafe) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(20, 40)).toInt() else 0
+        val rideMs = if (castD >= 4.5 && rideSafe) (Mouse.hookTicks(castD) * 50 + (if (T.i("rod_fast") == 1) RandomUtils.randomIntInRange(5, 20) else RandomUtils.randomIntInRange(20, 40))).toInt() else 0
         Mouse.rClick(r)
         RodState.castAt = System.currentTimeMillis()
         RodState.flightMs = (Mouse.hookTicks(castD.coerceAtLeast(2.0)) * 50 + best.spaghetcodes.duckdueller.learn.Ping.ms + 100).toLong()
