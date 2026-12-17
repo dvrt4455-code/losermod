@@ -70,6 +70,7 @@ object Extras {
     private var rushDelay = -1
     private var hitsInARow = 0
     private val dodged = HashSet<Int>()
+    private var oppHadRod = false
     private var dodgeDir = 0
     private var dodgeTicks = 0
     // anti-rush: rod a sword rusher early enough that the sword is back before they arrive
@@ -521,16 +522,32 @@ object Extras {
         // ---- rod dodge
         if (dodgeTicks > 0) { dodgeTicks--; if (dodgeTicks == 0) dodgeDir = 0 }
         val mode = Tune.i("rod_dodge")
+        // the logs: the hook-sighting dodge started ~100 ms before their rod hit (205 of 428 dodges still got rodded) -
+        // by the time we see the hook it's already landed on their side. Go earlier: the moment they pull the rod
+        // out facing us in rod range, reverse our strafe (they lead their aim the way we're moving).
+        val oppRodNow = oppHeld.contains("fishing")
+        if (mode != 0 && Tune.i("dodge_on_switch") == 1 && oppRodNow && !oppHadRod && dist in 2.8..9.0 && dodgeTicks == 0) {
+            val ox = p.posX - opp.posX; val oz = p.posZ - opp.posZ
+            val facing = -Math.sin(Math.toRadians(opp.rotationYawHead.toDouble())) * ox + Math.cos(Math.toRadians(opp.rotationYawHead.toDouble())) * oz
+            if (facing / Math.max(dist.toDouble(), 0.1) > 0.85) {
+                val yaw = Math.toRadians(p.rotationYaw.toDouble())
+                val mySide = (p.posX - p.lastTickPosX) * -Math.cos(yaw) + (p.posZ - p.lastTickPosZ) * -Math.sin(yaw)  // + = moving right
+                dodgeDir = when { mySide > 0.03 -> -1; mySide < -0.03 -> 1; else -> if (Math.random() < 0.5) -1 else 1 }
+                dodgeTicks = Tune.i("dodge_ticks") + 2
+                event("their rod out - cut the strafe")
+            }
+        }
+        oppHadRod = oppRodNow
         if (mode != 0 && dodgeTicks == 0) {
             for (e in DuckDueller.mc.theWorld.loadedEntityList) {
                 if (e !is EntityFishHook || e.angler !== opp || e.entityId in dodged) continue
                 val hx = p.posX - e.posX; val hz = p.posZ - e.posZ
                 val hd = Math.sqrt(hx * hx + hz * hz)
                 val speed = Math.sqrt(e.motionX * e.motionX + e.motionZ * e.motionZ)
-                if (hd > 6.0 || hd < 1.0 || speed < 0.25) continue
+                if (hd > Tune.p("dodge_range") || hd < 1.0 || speed < 0.2) continue
                 // coming at us: heading within a narrow cone of our position
                 val cos = (e.motionX * hx + e.motionZ * hz) / (speed * hd)
-                if (cos < 0.93) continue
+                if (cos < Tune.p("dodge_cone")) continue
                 dodged.add(e.entityId)
                 if (dodged.size > 64) dodged.clear()
                 // step to the side the hook is less on (cross product sign tells which side of its line we're on)
