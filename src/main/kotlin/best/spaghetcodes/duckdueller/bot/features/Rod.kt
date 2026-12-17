@@ -36,7 +36,9 @@ interface Rod {
             val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent(); val p = mc_.thePlayer
             if (o != null && p != null) {
                 val d = Math.hypot(o.posX - p.posX, o.posZ - p.posZ)
-                if (best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(d)) {
+                // every rod goes through here (rhythm, "rod back", "they walk in", combo escape...): the 6-block floor
+                // at a facing sword applies to all of them - in the 05:15 games 30 rods still started at 4.2-6
+                if (best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(d) || best.spaghetcodes.duckdueller.learn.Plan.floorBlock(d)) {
                     val now = System.currentTimeMillis()
                     if (now - RodState.lastCloseNote > 1000) { RodState.lastCloseNote = now; best.spaghetcodes.duckdueller.learn.Extras.note("no rod at %.1f - inside where they hit us from".format(java.util.Locale.ROOT, d)) }
                     return
@@ -92,7 +94,7 @@ interface Rod {
         // they stepped inside their reach while the rod was coming out: call it off, sword back up
         if (opp != null && Math.hypot(opp.posX - mc_.thePlayer.posX, opp.posZ - mc_.thePlayer.posZ).let {
                 best.spaghetcodes.duckdueller.learn.Plan.cancelRodNow(it) ||
-                    (T.i("cast_recheck") == 1 && best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(it)) }) {
+                    (T.i("cast_recheck") == 1 && (best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(it) || best.spaghetcodes.duckdueller.learn.Plan.floorBlock(it))) }) {
             Mouse.setUsingProjectile(false)
             Mouse.rodAiming = false
             Inventory.setInvItem("sword")
