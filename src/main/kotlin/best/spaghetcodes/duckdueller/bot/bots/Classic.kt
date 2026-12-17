@@ -105,7 +105,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     // and the sprint resets for the next hit's knockback. Not into a wall / drop, not when they've turned.
                     val T = best.spaghetcodes.duckdueller.learn.Tune
                     val opp = opponent()
-                    if (!tapping && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
+                    // blockhit: in a trade (they're facing us, sword up) block right after our hit lands - halves their
+                    // counter-swing. Rolled before the s-tap, since blocking slows the step back.
+                    if (T.i("blockhit_on") == 1 && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
+                        RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("blockhit_rate")) {
+                        Mouse.rClick(T.jit("blockhit_ms", 0.3))
+                    } else if (!tapping && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
                         best.spaghetcodes.duckdueller.learn.Plan.canStepBack() && RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("stap_close")) {
                         val t = T.jit("stap_ms", 0.25)
                         Movement.stopForward()
@@ -123,6 +128,12 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
         } else {
             // w-tap most hits (length varies), sometimes a quick s-tap instead, sometimes neither
+            val T = best.spaghetcodes.duckdueller.learn.Tune
+            val bo = opponent()
+            // blockhit on longer hits too (3+ blocks), alongside the w-tap - blocking doesn't touch the W key
+            if (T.i("blockhit_on") == 1 && bo != null && mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true &&
+                !EntityUtils.entityFacingAway(mc.thePlayer, bo) && RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("blockhit_rate") * 0.7)
+                TimeUtils.setTimeout(fun () { if (mc.thePlayer?.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) Mouse.rClick(T.jit("blockhit_ms", 0.3)) }, RandomUtils.randomIntInRange(15, 45))
             val r = RandomUtils.randomDoubleInRange(0.0, 1.0)
             if (r < MeleeBrain.wTapChance) {
                 val t = RandomUtils.randomIntInRange(65, 150)
