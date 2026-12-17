@@ -835,6 +835,15 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "close_pitch_clamp": (1, 0, 1, 1),      # sword aim pitch kept on their body up close
     "trade_follow": (1, 0, 1, 1),           # rod trade (both landed): still walk ours in if we're not flinching
     "follow_vs_rod": (1, 0, 1, 1),          # follow a landed rod in even when they're on the rod
+    "hook_wait": (1, 0, 1, 1),  # don't walk in while our hook is still in the air
+    "miss_hold_ms": (600, 0, 1200, 100),  # after our rod misses: no pressing for this long (ms)
+    "follow_max": (5.0, 4.0, 7.5, 0.25),  # follow a landed rod in only from this close
+    "enter_max": (5.0, 4.0, 7.0, 0.25),  # go in on an opening only from this close (turned / low excepted)
+    "meet_max": (4.6, 4.0, 6.0, 0.1),  # meet them only from this close (or when they sprint in)
+    "crit_max": (4.6, 3.8, 5.5, 0.1),  # jump crit in only from this close
+    "band_low_walk": (4.0, 3.5, 4.6, 0.1),  # no rods from here up while their sword is up and they walk in
+    "cast_recheck": (1, 0, 1, 1),  # call the rod off at the cast if they walked inside where they hit us from
+    "back_tap": (1, 0, 1, 1),  # backing out: tap A / D at an angle instead of one side
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
@@ -862,7 +871,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",

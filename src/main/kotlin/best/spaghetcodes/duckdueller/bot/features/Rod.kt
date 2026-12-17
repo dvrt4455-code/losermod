@@ -12,6 +12,10 @@ import net.minecraft.client.Minecraft
 object RodState {
     @Volatile var lastCloseNote = 0L
     @Volatile var busySince = 0L
+    // our hook in the air: from the cast until it's had time to reach them (+ our delay) or the result is known
+    @Volatile var castAt = 0L
+    @Volatile var flightMs = 0L
+    fun inFlight() = castAt != 0L && System.currentTimeMillis() - castAt < flightMs
     fun busy() = busySince != 0L && System.currentTimeMillis() - busySince < 1500
 }
 
@@ -83,8 +87,9 @@ interface Rod {
         val T = best.spaghetcodes.duckdueller.learn.Tune
         val opp = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent()
         // they stepped inside their reach while the rod was coming out: call it off, sword back up
-        if (opp != null && best.spaghetcodes.duckdueller.learn.Plan.cancelRodNow(
-                Math.hypot(opp.posX - mc_.thePlayer.posX, opp.posZ - mc_.thePlayer.posZ))) {
+        if (opp != null && Math.hypot(opp.posX - mc_.thePlayer.posX, opp.posZ - mc_.thePlayer.posZ).let {
+                best.spaghetcodes.duckdueller.learn.Plan.cancelRodNow(it) ||
+                    (T.i("cast_recheck") == 1 && best.spaghetcodes.duckdueller.learn.Plan.bandBlocked(it)) }) {
             Mouse.setUsingProjectile(false)
             Mouse.rodAiming = false
             Inventory.setInvItem("sword")
@@ -122,6 +127,8 @@ interface Rod {
         if (castD >= 4.5 && !rideSafe) best.spaghetcodes.duckdueller.learn.Extras.note("rod from %.1f - inside their reach, no ride, sword back".format(castD))
         val rideMs = if (castD >= 4.5 && rideSafe) (Mouse.hookTicks(castD) * 50 + RandomUtils.randomIntInRange(20, 40)).toInt() else 0
         Mouse.rClick(r)
+        RodState.castAt = System.currentTimeMillis()
+        RodState.flightMs = (Mouse.hookTicks(castD.coerceAtLeast(2.0)) * 50 + best.spaghetcodes.duckdueller.learn.Ping.ms + 100).toLong()
         TimeUtils.setTimeout(fun () {
             Mouse.setUsingProjectile(false)
             Mouse.rodAiming = false

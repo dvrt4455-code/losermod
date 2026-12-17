@@ -160,7 +160,7 @@ object Plan {
         critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
-        theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; counterTicks = 0; meetTicks = 0; spaceRun = 0; noRodTopNow = Tune.p("norod_top").coerceAtMost(6.4); nearTicks = 0; rodTicks = 0; nearCasts = 0
+        theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; counterTicks = 0; meetTicks = 0; noPressUntil = 0L; tapTicks = 0; spaceRun = 0; noRodTopNow = Tune.p("norod_top").coerceAtMost(6.4); nearTicks = 0; rodTicks = 0; nearCasts = 0
         holdTicks = 0; lastClosing = 0.0; lastOppSword = false
         saveReach()
         reachHits.clear(); reachNow = sessionReach; reachNoted = 0.0; reachLoadedFor = null; reachPrior = sessionReach
@@ -234,6 +234,8 @@ object Plan {
     /** go in on an opening, if this kind still pays */
     /** stop backing and go into them now (no rod-first: they're already in their range) */
     private fun meet(why: String, p: EntityPlayer, opp: EntityPlayer) {
+        val d = Math.hypot(opp.posX - p.posX, opp.posZ - p.posZ)
+        if (d > Tune.p("meet_max") && lastClosing < 0.25) return
         meetTicks = 10; spacingNow = false
         if (phase == Phase.OPENER || phase == Phase.RESET) {
             pendingEntry = null
@@ -262,10 +264,17 @@ object Plan {
             }
             Extras.note("no time to rod (%.0f vs %.0f) - sword, trade (%s)".format(java.util.Locale.ROOT, theyNeed, rodNeeds, why))
         }
+        // too far to get there before it's gone (their turn / flinch / switch lasts a few ticks, the walk takes
+        // longer with our delay): stay and keep rodding. Turned-away and low are the long-lasting ones.
+        if (!rodBased && d > Tune.p("enter_max") && why != "they turned" && why != "they're low") {
+            if (tickNo - farNoteAt > 20) { farNoteAt = tickNo; Extras.note("%s - too far (%.1f) to get there in time, stay".format(java.util.Locale.ROOT, why, d)) }
+            return
+        }
         pendingEntry = null
         go(Phase.ENTRY, why)
         entryReason = why; entryCrit = false; entryMyHp = p.health; entryOppHp = opp.health
     }
+    private var farNoteAt = -100
 
     private var ourRodLandedTick = -999
     private var pendingEntry: String? = null
@@ -348,10 +357,12 @@ object Plan {
 
     /** OPENER: don't walk in past the holding distance (they can come to us). Also any phase for a moment after their
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
-    fun holdOff(dist: Float) = !following() && ((holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)))
+    /** our hook is still in the air: don't walk in on a rod that may miss (strafe/hold until we know) */
+    fun hookWait() = Tune.i("hook_wait") == 1 && (phase == Phase.OPENER || phase == Phase.RESET) && RodState.inFlight()
+    fun holdOff(dist: Float) = !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
+        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
-    private fun pressDist() = maxOf(danger() + 0.4, 4.6)
+    private fun pressDist() = maxOf(noRodTop() + 0.2, danger() + 0.4, 4.6)
     /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
     @Volatile var stance = "hold"; private set
     /** short-term momentum: + our rods/hits land, they miss; - theirs land, we miss (a close miss most). Fades to 0 */
@@ -368,7 +379,7 @@ object Plan {
     @Volatile private var followUntil = 0L
     fun following() = System.currentTimeMillis() < followUntil
     fun followIn(dist: Double): Boolean {
-        if (Tune.i("follow_in") != 1 || dist > 7.5 || eating()) return false
+        if (Tune.i("follow_in") != 1 || dist > Tune.p("follow_max") || eating()) return false
         if (Tune.i("follow_vs_rod") != 1 && (lastOppItem.contains("fishing") || theirHookOut)) { Extras.note("rod landed from %.1f - they're on the rod, don't walk into it".format(java.util.Locale.ROOT, dist)); return false }
         followUntil = System.currentTimeMillis() + 900
         Extras.note("rod landed from %.1f - follow it in to %.1f, close rod".format(java.util.Locale.ROOT, dist, Tune.p("follow_dist")))
@@ -446,12 +457,17 @@ object Plan {
     /** inside where they actually hit us from (and above the close follow-in rod): no rod of any kind, unless they're
      *  flying away (our hit's knockback) or on the bow */
     fun bandBlocked(dist: Double) = Tune.i("band_all") == 1 && Tune.i("no_mid_rod") == 1 && !following() &&
-        dist > Tune.p("follow_dist") + 0.6 && dist < noRodTop() && lastClosing > -0.05 && !lastOppItem.contains("bow")
+        dist > (if (lastOppSword && lastClosing > 0.05) Tune.p("band_low_walk") else Tune.p("follow_dist") + 0.6) &&
+        dist < noRodTop() && lastClosing > -0.05 && !lastOppItem.contains("bow")
     private var meetTicks = 0
+    @Volatile private var noPressUntil = 0L
+    private var tapSide = 1
+    private var tapTicks = 0
+    @Volatile private var tapNow = 0
     private var spaceRun = 0
     private var spaceRunDist = 0.0
     /** backing out: which side to slide to (-1 left, 1 right, 0 straight back) */
-    fun backOutSide() = if (spacingNow && Tune.i("hit_out_diag") == 1) circleSideNow else 0
+    fun backOutSide() = if (spacingNow && Tune.i("hit_out_diag") == 1) tapNow else 0
     private var notClosingTicks = 0
     private var swordIdle = 0
     private var commitBack = 0
@@ -511,15 +527,18 @@ object Plan {
     /** how each of our rods ended (Extras sees it ~6 ticks + our delay after the cast) */
     fun onRodResult(hit: Boolean, dist: Double) {
         if (hit) {
+            RodState.castAt = 0L
             missStreak = 0
             bumpInit(1.0)
             ourRodLandedTick = tickNo
-            if (pendingEntry != null && tickNo - pendingAt <= 30 && dist <= 6.5) pendingGo = true
+            if (pendingEntry != null && tickNo - pendingAt <= 30 && dist <= Tune.p("enter_max")) pendingGo = true
             rodScore = rodScore * 0.85 + 1.0
             // a close rod landed (the clips' rod-into-sword): sword out and go for the combo, no more rods for a moment
             if (dist <= Tune.p("rush_max_dist") + 0.5) { swordFollowUntil = System.currentTimeMillis() + Tune.i("rod_follow_ms"); Extras.note("close rod landed - sword, combo") }
             return
         }
+        RodState.castAt = 0L
+        if (dist < 7.5) noPressUntil = System.currentTimeMillis() + Tune.i("miss_hold_ms")
         if (pendingEntry != null) { Extras.note("rod first missed - no entry ($pendingEntry)"); pendingEntry = null }
         if (dist < 7.0) missStreak++
         lastMissDist = lastDist
@@ -807,6 +826,7 @@ object Plan {
         val newStance = when {
             momentTicks > 0 && !behind -> "moment"
             behind -> "give"
+            System.currentTimeMillis() < noPressUntil -> "hold"
             ahead && initiative >= 0.0 -> "press"
             !ahead && initiative >= Tune.p("init_step") -> "press"          // they just missed: take a step
             else -> "hold"
@@ -848,7 +868,7 @@ object Plan {
         if (following()) {
             if (selfHit) { followUntil = 0L; Extras.note("they hit us on the way in - stop the follow") }
             else if (Tune.i("follow_vs_rod") != 1 && (oppItem.contains("fishing") || opp.fishEntity != null)) { followUntil = 0L; Extras.note("they went to the rod - stop the follow") }
-            else if (dist <= Tune.p("follow_dist") + 0.3) { followUntil = 0L; requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)) }
+            else if (dist <= Tune.p("follow_dist") + 0.3) { requestRod("followed in to %.1f - close rod".format(java.util.Locale.ROOT, dist)); followUntil = 0L }
             else spacingNow = false
         }
 
@@ -910,7 +930,8 @@ object Plan {
         // meet them (they run into our swing); they don't -> slide out diagonally past it, then the rods go again
         val opener = phase == Phase.OPENER || phase == Phase.RESET
         if (Tune.i("band_all") == 1 && opener && lastOppSword && meetTicks == 0 && bandBlocked(dist) && dist > Tune.p("fight_dist")) {
-            if (closing > 0.08 && openingOk("in their range, they come - meet them")) meet("in their range, they come - meet them", p, opp)
+            val meetOk = closing > 0.08 && openingOk("in their range, they come - meet them") && (dist <= Tune.p("meet_max") || closing >= 0.25)
+            if (meetOk) meet("in their range, they come - meet them", p, opp)
             else if (!wallBehind && !dropRightBehind) spacingNow = true
         }
         // backing out but they keep up (the gap isn't growing): backpedalling loses to their walk - meet them instead
@@ -921,6 +942,12 @@ object Plan {
             meet("they follow the back-out (%.1f) - turn and meet them".format(java.util.Locale.ROOT, dist), p, opp)
         }
         if (meetTicks > 0) { meetTicks--; spacingNow = false }
+        // backing out: tap A / D at an angle (they have to re-aim across our delayed position), open side only if one
+        // is blocked
+        if (spacingNow && Tune.i("back_tap") == 1) {
+            if (--tapTicks <= 0) { tapSide = -tapSide; tapTicks = 3 + (Math.random() * 4).toInt() }
+            tapNow = when { leftRoom < 1.0 && rightRoom < 1.0 -> 0; leftRoom < 1.0 -> 1; rightRoom < 1.0 -> -1; else -> tapSide }
+        } else tapNow = circleSideNow
 
         // ---- defensive gapple: low, backed out to a safe distance, they're not closing fast
         val now = System.currentTimeMillis()
@@ -954,7 +981,7 @@ object Plan {
             val safe = (turned || noSword || (opp.hurtTime > 0 && Ping.ms < 170)) && critOk() && !edgeBehindUs
             val ticksToReach = (dist - 3.2) / closing.coerceAtLeast(0.12)
             val lead = Tune.p("crit_lead")
-            if (safe && dist > 3.2 && ticksToReach in (lead - 1.5)..(lead + 1.0)) {
+            if (safe && dist > 3.2 && dist <= Tune.p("crit_max") && ticksToReach in (lead - 1.5)..(lead + 1.0)) {
                 Movement.startForward(); Movement.startSprinting()
                 Movement.startJumping()
                 critJumpAt = tickNo; critTries++; Mouse.critHold = true; entryCrit = true
