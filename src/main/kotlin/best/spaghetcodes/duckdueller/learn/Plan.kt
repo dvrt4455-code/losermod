@@ -148,8 +148,17 @@ object Plan {
         if (!opp.onGround && opp.motionY < -0.1 && lastClosing < 0.0) c.add("in the air" to 2.0)
         if (c.isEmpty()) { openNoted.clear(); return null }
         val arrive = arriveTicks(dist)
-        val best = c.maxByOrNull { it.second }!!
-        if (best.second >= arrive + Tune.p("open_margin")) return Triple(best.first, best.second, arrive)
+        // (learned lengths are capped: one read 29 ticks and walked in from 9.4 blocks)
+        val best = c.map { it.first to minOf(it.second, Tune.p("open_len_cap")) }.maxByOrNull { it.second }!!
+        // sword openings only from close: walking 6+ blocks into someone gives them all the time to turn round
+        // (what we see is half our delay old and our keys get there half our delay late - arriveTicks has both)
+        val swordOk = dist <= Tune.p("open_max") || Tune.i("open_cap") == 0
+        if (swordOk && best.second >= arrive + Tune.p("open_margin")) return Triple(best.first, best.second, arrive)
+        // too far for the sword but the rod gets there in time: take it with the rod (rod advantage first, the clips)
+        if (Tune.i("open_rod") == 1 && dist <= Tune.p("rod_max") && dist >= 3.0 && !oppItem.contains("bow")) {
+            val rodT = 3.0 + Mouse.hookTicks(dist) + Ping.ticks()
+            if (best.second >= rodT - 2.0 && requestRod("opening: %s at %.1f - too far for the sword, rod it".format(java.util.Locale.ROOT, best.first, dist))) return null
+        }
         if (openNoted.add(best.first) && dist < 8.0)
             Extras.note("opening: %s, %.0f ticks vs %.0f to get there - too far, skip".format(java.util.Locale.ROOT, best.first, best.second, arrive))
         return null
@@ -507,6 +516,7 @@ object Plan {
     @Volatile private var rodRequested = false
     fun takeRodRequest(): Boolean { val r = rodRequested; rodRequested = false; return r }
     private fun requestRod(why: String): Boolean {
+        if (why.startsWith("opening:") && (RodState.busy() || Mouse.isUsingProjectile())) return false
         val now = System.currentTimeMillis()
         if (now - rodRequestAt < 450 || RodState.busy() || Mouse.isUsingProjectile() || eating() || bandBlocked(lastDist)) return false
         rodRequestAt = now; rodRequested = true; Extras.note(why); return true
