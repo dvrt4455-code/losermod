@@ -872,9 +872,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "tempo_max": (3.0, 1.5, 4.0, 0.1),  # slowest stretch: gap x this
     "rod_floor": (4.2, 3.0, 5.0, 0.1),  # no new rod closer than this at someone on the sword (unless they fly away)
     "crit_after_rod": (1, 0, 1, 1),  # jump crit in right after our rod lands (the rod stopped them)
-    "fight_crit": (1, 0, 1, 1),  # jump crits in sword fights, timed to their hit-immunity running out
+    "fight_crit": (0, 0, 1, 1),  # jump crits in sword fights, timed to their hit-immunity running out
     "crit_fight_lead": (4.0, 2.0, 7.0, 0.5),  # ticks after our hit to jump, before taking our delay off
-    "trade_out": (1, 0, 1, 1),  # we hit, they hit back -> back out right away
+    "trade_out": (0, 0, 1, 1),  # we hit, they hit back -> back out right away
     "out_rod": (1, 0, 1, 1),  # back-out clears their range -> rod straight away
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
