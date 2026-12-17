@@ -937,10 +937,18 @@ object Plan {
         }
         // backing out but they keep up (the gap isn't growing): backpedalling loses to their walk - meet them instead
         if (spacingNow) { if (spaceRun == 0) spaceRunDist = dist; spaceRun++ } else spaceRun = 0
-        if (Tune.i("follow_meet") == 1 && spaceRun >= 5 && dist <= spaceRunDist + 0.1 && closing > 0.03 && lastOppSword &&
-            heldSwordNow && dist > 2.5 && dist < noRodTop()) {
+        // the logs: backpedalling in 4.5-6.5 while they walk at us cost 27 hp in 5 losses and dealt 0 - they walk as
+        // fast as we back up and swing first. So after a couple of ticks of them coming: stop backing. Close enough ->
+        // meet them; further out -> stand and strafe, sword ready, they walk into our swing.
+        val quick = Tune.i("no_backpedal") == 1
+        val needRun = if (quick) Tune.i("backpedal_ticks") else 5
+        if (Tune.i("follow_meet") == 1 && spaceRun >= needRun && (quick || dist <= spaceRunDist + 0.1) &&
+            closing > (if (quick) Tune.p("backpedal_closing") else 0.03) && lastOppSword &&
+            heldSwordNow && dist > 2.5 && dist < noRodTop() + 0.3) {
             spaceRun = 0; backOutTicks = 0; commitBack = 0; counterTicks = 10
-            meet("they follow the back-out (%.1f) - turn and meet them".format(java.util.Locale.ROOT, dist), p, opp)
+            val why = "they come at the back-out (%.1f) - stop backing, meet them".format(java.util.Locale.ROOT, dist)
+            meet(why, p, opp)
+            if (meetTicks == 0) { meetTicks = 8; Extras.note("they come at the back-out (%.1f) - stop backing, stand and strafe".format(java.util.Locale.ROOT, dist)) }
         }
         if (meetTicks > 0) { meetTicks--; spacingNow = false }
         // backing out: tap A / D at an angle (they have to re-aim across our delayed position), open side only if one
