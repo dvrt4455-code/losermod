@@ -111,6 +111,9 @@ object Plan {
     private var lastGap = 0L
     var critTries = 0; private set
     var critHits = 0; private set
+    private var fcTries = 0
+    private var fcPunished = 0
+    private var fightCrit = false
 
     // ---- openings: how long they can't hit back vs how long we need to get there (lengths measured in play,
     // averaged over everyone, kept in openings.txt)
@@ -166,7 +169,7 @@ object Plan {
 
     fun reset() {
         phase = Phase.OPENER; mode = "even"; rods = 0; since = 0; taken = 0; farTicks = 0; oppSwingAgo = 99; rodScore = 0.0; rodRequested = false
-        critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false
+        critJumpAt = -1; tickNo = 0; critTries = 0; critHits = 0; Mouse.critHold = false; fcTries = 0; fcPunished = 0; fightCrit = false
         dealt = 0; holdSince = -1; eatingUntil = 0L; lastGap = 0L
         sinceTheirHit = 99; entryReason = null; matchEntryLosses.clear()
         theirHookOut = false; theirRodMissed = false; offSwordTicks = 0; turnedTicks = 0; pokeTicks.clear(); spaceTicks = 0; spacingNow = false; counterTicks = 0; meetTicks = 0; noPressUntil = 0L; tapTicks = 0; spaceRun = 0; noRodTopNow = Tune.p("norod_top").coerceAtMost(6.4); nearTicks = 0; rodTicks = 0; nearCasts = 0
@@ -902,6 +905,7 @@ object Plan {
             val recovered = closing > -0.03 && theirLook > 0.5
             val why = when {
                 taken >= 2 && sinceTheirHit < 15 -> "losing the trade - back out"
+                Tune.i("trade_out") == 1 && taken >= 1 && sinceTheirHit < 6 && sinceOurHit in (sinceTheirHit + 1)..20 -> "traded a hit - back out"
                 afterOurHit && dealt >= Tune.i("hit_out_hits") -> "got $dealt in - back out"
                 afterOurHit && recovered -> "hit in, they're turning back - out"
                 phase == Phase.RESET -> "reset - back out"
@@ -911,7 +915,10 @@ object Plan {
         }
         if (backOutTicks > 0) {
             // the clips: after the hits he leaves all the way to rod range (8+), not a step back into their reach
-            if (dist >= (if (Tune.i("out_far") == 1) noRodTop() + 0.5 else Tune.p("close_norod_dist") + 0.8)) backOutTicks = 0
+            if (dist >= (if (Tune.i("out_far") == 1) noRodTop() + 0.5 else maxOf(Tune.p("close_norod_dist") + 0.8, Tune.p("rod_floor")))) {
+                backOutTicks = 0
+                if (Tune.i("out_rod") == 1) requestRod("backed out to %.1f - rod straight away".format(java.util.Locale.ROOT, dist))
+            }
             else if (!wallBehind && !dropRightBehind) spacingNow = true
         }
 
@@ -1001,7 +1008,8 @@ object Plan {
             !Mouse.isUsingProjectile() && !RodState.busy()) {
             // only when they can't swing back: turned away, off the sword, or flinching from a clean hit (not with a
             // big delay - what we see of their flinch is already old). Never into someone facing us sword out.
-            val safe = (turned || noSword || (opp.hurtTime > 0 && Ping.ms < 170)) && critOk() && !edgeBehindUs
+            val rodStop = Tune.i("crit_after_rod") == 1 && tickNo - ourRodLandedTick <= 12
+            val safe = (turned || noSword || rodStop || (opp.hurtTime > 0 && Ping.ms < 170)) && critOk() && !edgeBehindUs
             val ticksToReach = (dist - 3.2) / closing.coerceAtLeast(0.12)
             val lead = Tune.p("crit_lead")
             if (safe && dist > 3.2 && dist <= Tune.p("crit_max") && ticksToReach in (lead - 1.5)..(lead + 1.0)) {
@@ -1011,8 +1019,23 @@ object Plan {
                 Extras.note("jump crit in")
             }
         }
+        // ---- fight jump crit: after our sword hit they can't take damage for ~10 ticks (server). Jump so we're coming
+        // down when that runs out: our hit is seen half our delay late and our jump lands half our delay late, so the
+        // wait is crit_fight_lead minus our whole delay in ticks. Off for the match if they keep punishing the jumps.
+        if (Tune.i("fight_crit") == 1 && critJumpAt < 0 && phase == Phase.FIGHT && p.onGround && swordHit &&
+            sinceOurHit < sinceTheirHit && !Mouse.isUsingProjectile() && !RodState.busy() && !edgeBehindUs && !eating() &&
+            dist in 2.0..3.8 && !(fcTries >= 4 && fcPunished * 2 > fcTries) && critOk()) {
+            val wait = Math.round(maxOf(0.0, Tune.p("crit_fight_lead") - Ping.ticks())).toInt()
+            if (sinceOurHit == wait) {
+                Movement.startJumping()
+                critJumpAt = tickNo; critTries++; fcTries++; fightCrit = true; Mouse.critHold = true
+                Extras.note("jump crit in the fight (hit %d ticks ago)".format(sinceOurHit))
+            }
+        }
         if (critJumpAt >= 0) {
             val t = tickNo - critJumpAt
+            if (selfHit && fightCrit) { fcPunished++; if (fcTries >= 4 && fcPunished * 2 > fcTries) Extras.note("fight crits keep getting punished - off this game") }
+            if (critJumpAt >= 0 && (selfHit || t > 16 || (t > 3 && p.onGround))) fightCrit = false
             if (!p.onGround) Movement.stopJumping()
             if (!p.onGround && p.motionY < 0.0) Mouse.critHold = false          // coming down: swing now
             // didn't get off the ground within 2 ticks: forget it, don't hold the swing for nothing
