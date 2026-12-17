@@ -312,7 +312,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             }
 
             // drawing the bow but they're coming in: drop it and fight (the clips never bow up close)
-            if (mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true && Mouse.isUsingProjectile() && distance < 8f) {
+            // end game: they're low - finish them with the bow from closer (not at someone running at us)
+            val oEnd = opponent()!!
+            val endgame = T.i("bow_endgame") == 1 && oEnd.health <= T.p("bow_end_hp")
+            val bowMin = if (endgame) T.p("bow_end_min").toFloat() else 9f
+            if (mc.thePlayer.heldItem?.unlocalizedName?.lowercase()?.contains("bow") == true && Mouse.isUsingProjectile() && distance < (if (endgame) bowMin - 1.5f else 8f)) {
                 cancelBow()
             }
 
@@ -321,9 +325,11 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             // ...and not at someone running at us who'll be in sword range before the arrow is drawn
             val o2 = opponent()!!
             val towardUs = ((o2.posX - o2.lastTickPosX) * (mc.thePlayer.posX - o2.posX) + (o2.posZ - o2.lastTickPosZ) * (mc.thePlayer.posZ - o2.posZ)) / distance.coerceAtLeast(0.1f)
-            val canShoot = distance > 9 && combo == 0 && ticksSinceHit > 20 && !(towardUs > 0.15 && distance < 18) &&
+            val canShoot = distance > bowMin && combo == 0 && ticksSinceHit > (if (endgame) 10 else 20) &&
+                !(towardUs > (if (endgame) 0.1 else 0.15) && distance < 18) &&
                 !Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.learn.Plan.eating() &&
-                best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.OPENER &&
+                (best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.OPENER ||
+                    endgame && best.spaghetcodes.duckdueller.learn.Plan.phase == best.spaghetcodes.duckdueller.learn.Plan.Phase.RESET) &&
                 !(BowBrain.drawingAtUs(opponent()!!) && distance < 25f) && shotsFired < maxArrows && System.currentTimeMillis() >= nextBowAt
             val bowNow = if (itemChoice != null) canShoot && itemChoice == 2
                 else canShoot && combo < 2 && BowBrain.shouldShoot(mc.thePlayer, opponent()!!, distance)

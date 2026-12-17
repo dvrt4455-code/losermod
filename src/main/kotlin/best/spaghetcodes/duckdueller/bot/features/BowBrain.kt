@@ -241,7 +241,9 @@ object BowBrain {
      * [distance] flat distance, [shots] arrows fired, [combo] our combo.
      */
     fun shouldShoot(me: EntityPlayer, opp: EntityPlayer, distance: Float): Boolean {
-        if (distance < 7f || distance > 40f) return false
+        val T = best.spaghetcodes.duckdueller.learn.Tune
+        val endgame = T.i("bow_endgame") == 1 && opp.health <= T.p("bow_end_hp")
+        if (distance < (if (endgame) T.p("bow_end_min").toFloat() else 7f) || distance > 40f) return false
         // their movement relative to us: positive = getting away
         val dx = opp.posX - me.posX
         val dz = opp.posZ - me.posZ
@@ -258,6 +260,7 @@ object BowBrain {
 
         val reason = when {
             // running away / kiting: we won't catch them in time
+            endgame && myClosing < 0.2 -> "end game - they're low, bow them"
             running && distance >= 9f -> "running away"
             // low and out of sword range: finish them
             oppHp <= 12f && distance >= 9f && myClosing < 0.2 -> "low hp ${"%.0f".format(oppHp)}"
