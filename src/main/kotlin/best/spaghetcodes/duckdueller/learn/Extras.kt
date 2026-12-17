@@ -420,6 +420,10 @@ object Extras {
             // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
             // those pushes): the landed rod is free knockback, keep rodding
             else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) { if (!Plan.followIn(dist)) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist)) }
+            // only if we get there while they're still knocked back: run time to their reach + our delay vs their
+            // hurt time left. In the logs the late rushes got hit on arrival ("they hit back - stop the rush", 8 hp)
+            else if (Tune.i("rush_reach") == 1 && (dist - 3.0) / 0.28 + Ping.ticks() + Tune.i("rodhit_delay") > opp.hurtTime + Tune.p("rush_slack")) {
+                if (!Plan.followIn(dist)) event("rod landed from %.1f - can't get there before they recover, keep rodding".format(java.util.Locale.ROOT, dist)) }
             else { rushDelay = Tune.i("rodhit_delay"); rushFromRod = true; event("rod hit -> rush") }
         }
         // they hit back while we're on the way in (and we haven't reached them): stop the charge
@@ -512,7 +516,8 @@ object Extras {
         // we reach them). Step in diagonally off their line, sprinting and swinging, as they get to their reach.
         val meetD = Plan.danger()
         if (!meetDone && arAt < 0 && opp.isSprinting && oppHeld.contains("sword") && closing >= Tune.p("ar_close") * 0.8 &&
-            dist in (meetD - 0.6)..(meetD + 0.6) && !rushing() && Plan.phase == Plan.Phase.OPENER) {
+            dist in (meetD - 0.6)..(meetD + 0.6) && !rushing() && Plan.phase == Plan.Phase.OPENER &&
+            (Tune.i("commit_fresh_only") == 0 || Plan.rodFresh())) {
             meetDone = true
             if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 4 }
             rushTicks = 10; rushFromRod = false

@@ -528,6 +528,8 @@ object Plan {
     fun floorBlock(d: Double) = d < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1 && turnedTicks == 0 && sinceOurHit > 8
     private var zoneNoteAt = -99
     private var rushHold = 0
+    /** our rod landed a moment ago: they're knocked back and can't swing yet */
+    fun rodFresh() = tickNo - ourRodLandedTick <= Tune.i("follow_sword_ticks")
     private fun requestRod(why: String): Boolean {
         if (why.startsWith("opening:") && (RodState.busy() || Mouse.isUsingProjectile())) return false
         val now = System.currentTimeMillis()
@@ -983,8 +985,16 @@ object Plan {
         if (Tune.i("zone_all") == 1 && opener && lastOppSword && meetTicks == 0 && turnedTicks == 0 && !following() &&
             dist > Tune.p("fight_dist") && dist < Tune.p("rod_floor") && !eating()) {
             val fresh = tickNo - ourRodLandedTick <= Tune.i("follow_sword_ticks")
-            if ((closing > 0.05 || fresh) && p.hurtTime == 0) {
-                if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter(if (fresh) "rod landed" else "in their range - commit", p, opp) }
+            // the 05:35-05:43 games: walking in on a sword that's coming at us (no rod landed) cost 42 hp for 10 at
+            // 3-4.5 - their delayed swing lands first. Commit only off our landed rod (they're knocked back); them
+            // walking at us without that -> sidestep (no forward, strafe on) and let them walk into our swing.
+            if (fresh && p.hurtTime == 0) {
+                if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter("rod landed", p, opp) }
+            } else if (closing > 0.05 && p.hurtTime == 0 && Tune.i("commit_fresh_only") == 0) {
+                if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter("in their range - commit", p, opp) }
+            } else if (closing > 0.05) {
+                if (rushHold == 0) Extras.note("they come at %.1f, no rod landed - sidestep, let them walk in".format(java.util.Locale.ROOT, dist))
+                rushHold = 4; spacingNow = false; backOutTicks = 0
             } else if (!wallBehind && !dropRightBehind) spacingNow = true
         }
         if (Tune.i("band_all") == 1 && opener && lastOppSword && meetTicks == 0 && bandBlocked(dist) && dist > Tune.p("fight_dist")) {
@@ -1004,9 +1014,13 @@ object Plan {
             heldSwordNow && dist > 2.5 && dist < noRodTop() + 0.3) {
             spaceRun = 0; backOutTicks = 0; commitBack = 0; counterTicks = 10
             val why = "they come at the back-out (%.1f) - stop backing, meet them".format(java.util.Locale.ROOT, dist)
-            meet(why, p, opp)
+            if (Tune.i("commit_fresh_only") == 0 || rodFresh() || dist < Tune.p("fight_dist")) meet(why, p, opp)
             if (meetTicks == 0) {
-                if (Tune.i("zone_all") == 1 && dist < Tune.p("rod_floor") && p.hurtTime == 0) enter("in their range - commit", p, opp)
+                if (Tune.i("zone_all") == 1 && dist < Tune.p("rod_floor") && p.hurtTime == 0) {
+                    if (rodFresh()) enter("rod landed", p, opp)
+                    else if (Tune.i("commit_fresh_only") == 1) { rushHold = 4; spacingNow = false }
+                    else enter("in their range - commit", p, opp)
+                }
                 if (meetTicks == 0 && phase != Phase.ENTRY) { meetTicks = 8; Extras.note("they come at the back-out (%.1f) - stop backing, stand and strafe".format(java.util.Locale.ROOT, dist)) }
             }
         }
