@@ -885,7 +885,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rush_hold": (1, 0, 1, 1),  # they charge from rod range: stop walking in, let them come
     "rush_hold_closing": (0.2, 0.1, 0.35, 0.05),
     "rush_hold_max": (9.5, 7, 12, 0.5),
-    "commit_fresh_only": (1, 0, 1, 1),  # go in at 4-6 only off our landed rod, else sidestep and let them come
+    "commit_fresh_only": (0, 0, 1, 1),  # go in at 4-6 only off our landed rod, else sidestep and let them come
     "rush_reach": (1, 0, 1, 1),  # rush after a rod only if we arrive before they recover
     "rush_slack": (3, 0, 8, 1),
     "jump_reset": (1, 0, 1, 1),  # jump on the tick a sword hit's knockback lands: less knockback, trade back
