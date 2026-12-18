@@ -265,7 +265,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
 
             // fight cycle (Plan): hold the opener distance instead of walking in; back out on a reset
             val plan = best.spaghetcodes.duckdueller.learn.Plan
-            if (plan.backOff(distance) && lowGround != 2 && !Movement.learnedControl) {
+            if (plan.backOff(distance) && lowGround != 2 && !Movement.learnedControl && !best.spaghetcodes.duckdueller.learn.Extras.rushing()) {
                 Movement.stopForward(); Movement.startBackward(); backingOff = true
             } else if (backingOff) {
                 Movement.stopBackward(); backingOff = false

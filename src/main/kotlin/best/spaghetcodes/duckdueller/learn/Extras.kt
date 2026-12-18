@@ -68,7 +68,8 @@ object Extras {
     private var lastSelfHurt = 0
     private var rushTicks = 0
     private var rushDelay = -1
-    private var tradeRerod = 0   // ticks left to rod them again after an even rod trade
+    private var tradeRerod = 0
+    private val theirRodHits = java.util.ArrayDeque<Long>()   // ticks left to rod them again after an even rod trade
     private var hitsInARow = 0
     private val dodged = HashSet<Int>()
     private var oppHadRod = false
@@ -91,7 +92,7 @@ object Extras {
     private var lastOpenerSeen = 0L
 
     fun reset() {
-        lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0; tradeRerod = 0
+        lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0; tradeRerod = 0; theirRodHits.clear()
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
         arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; leadMul = 1.0 + (leadMul - 1.0) * 0.7; lastCastTick = -99; latHist.clear();
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
@@ -515,9 +516,19 @@ object Extras {
         if (selfHit && dist > 3.3 && (oppHeld.contains("fishing") || theirHook?.caughtEntity === p)) {
             roddedTicks = 14; rodBackDone = false
             Plan.theirRodLanded()
+            val now = System.currentTimeMillis()
+            theirRodHits.addLast(now); while (theirRodHits.isNotEmpty() && now - theirRodHits.first() > 5000) theirRodHits.removeFirst()
             if (dodgeTicks == 0) { dodgeDir = if (Math.random() < 0.5) -1 else 1; dodgeTicks = 8 }
-            Plan.hold(6)
-            event("rodded - out of their line")
+            // Rodded from range: stopping and strafing on the spot left us in their rod range, and each rod knocked us
+            // further back - rod after rod into a corner (user, 06:14; the logs: 4-8 of their rods in 6 s while we
+            // only pressed A/D at 6-11 blocks). A rodder can't rod someone on top of them: close the gap, diagonally.
+            if (Tune.i("rod_push") == 1 && dist >= Tune.p("rod_push_min") && theirRodHits.size >= Tune.i("rod_push_after")) {
+                rushTicks = Tune.i("rod_push_ticks"); rushFromRod = false
+                event("rodded from %.1f (%d in 5s) - close the gap".format(java.util.Locale.ROOT, dist, theirRodHits.size))
+            } else {
+                Plan.hold(6)
+                event("rodded - out of their line")
+            }
         }
         if (roddedTicks > 0) {
             roddedTicks--
