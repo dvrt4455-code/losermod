@@ -88,6 +88,7 @@ object Plan {
     private var oppEdge: DoubleArray? = null       // direction from them toward a drop, if one is close
     private var edgeSideNow = 0
     private var edgePrio = 0
+    private var wallSide = 0
 
     // ---- learning which entries pay: every exchange is scored (their HP lost - ours, from the entry until we're
     // apart again), per kind of opening and jump-crit vs ground entry. Saved across restarts (old results fade), and
@@ -332,6 +333,18 @@ object Plan {
         return true
     }
 
+    /** a block at body height somewhere along (dx,dz) out to r blocks */
+    private fun wallAt(p: EntityPlayer, dx: Double, dz: Double, r: Double): Boolean {
+        val l = Math.hypot(dx, dz); if (l < 1e-6) return false
+        var s = 0.6
+        while (s <= r) {
+            val x = p.posX + dx / l * s; val z = p.posZ + dz / l * s
+            if (solid(x, p.posY + 0.5, z) || solid(x, p.posY + 1.5, z)) return true
+            s += 0.5
+        }
+        return false
+    }
+
     private fun updateEdges(p: EntityPlayer, opp: EntityPlayer, ux: Double, uz: Double, dist: Double) {
         edgeSideNow = 0; edgePrio = 0
         // a drop right behind us (the way their hits push us)?
@@ -346,6 +359,20 @@ object Plan {
             edgePrio = 14
             return
         }
+        // a wall behind us: don't freeze or back into it (pinned = comboed). Slide along it to the open side, so we
+        // get out of the corner and the next exchanges turn them toward the wall instead.
+        if (Tune.i("wall_slide") == 1 && wallBehind && dist < 8.0) {
+            val r = Tune.p("wall_look_dist")
+            val rightOpen = !wallAt(p, rx, rz, 1.5) && !wallAt(p, rx - ux, rz - uz, r * 0.7)
+            val leftOpen = !wallAt(p, -rx, -rz, 1.5) && !wallAt(p, -rx - ux, -rz - uz, r * 0.7)
+            edgeSideNow = if (rightOpen && !leftOpen) 1 else if (leftOpen && !rightOpen) -1
+                else if (wallSide != 0) wallSide else if (Math.random() < 0.5) 1 else -1
+            if (wallSide == 0) Extras.note("wall behind - slide out ${if (edgeSideNow > 0) "right" else "left"}")
+            wallSide = edgeSideNow
+            edgePrio = Tune.i("wall_slide_prio")
+            return
+        }
+        wallSide = 0
         // a drop near them: get round to the side opposite it, so our knockback sends them over
         oppEdge = null
         if (Tune.i("edge_push") != 1 || !opp.onGround || dist > 8.0) return
@@ -707,7 +734,10 @@ object Plan {
         whiffAgo = if (oppSwingAgo == 0 && !selfHit && dist > 3.3) 0 else whiffAgo + 1
         // a wall / map border (barriers count) right behind us: backing into it just gets us pinned
         wallBehind = solid(p.posX - ux * 0.9, p.posY + 0.5, p.posZ - uz * 0.9) || solid(p.posX - ux * 0.9, p.posY + 1.5, p.posZ - uz * 0.9) ||
-            solid(p.posX - ux * 1.6, p.posY + 0.5, p.posZ - uz * 1.6)
+            solid(p.posX - ux * 1.6, p.posY + 0.5, p.posZ - uz * 1.6) ||
+            // further back and at the back diagonals (we back off diagonally): see it before we're on it
+            (Tune.i("wall_look") == 1 && (wallAt(p, -ux, -uz, Tune.p("wall_look_dist")) ||
+                wallAt(p, -ux - uz, -uz + ux, Tune.p("wall_look_dist") * 0.7) || wallAt(p, -ux + uz, -uz - ux, Tune.p("wall_look_dist") * 0.7)))
         if (holdTicks > 0) holdTicks--
         updateStyle(p, opp, dist, closing, oppItem)
         updateEdges(p, opp, ux, uz, dist)
