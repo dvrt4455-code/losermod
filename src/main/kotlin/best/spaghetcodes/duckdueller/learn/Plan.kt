@@ -528,6 +528,10 @@ object Plan {
     fun floorBlock(d: Double) = d < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1 && turnedTicks == 0 && sinceOurHit > 8
     private var zoneNoteAt = -99
     private var rushHold = 0
+    private var comboCommitTicks = 0
+    @Volatile private var comboCommitAsk = false
+    /** being comboed and the escape rod is blocked: stop backing off, go in and fight */
+    fun comboCommit() { comboCommitAsk = true }
     /** our rod landed a moment ago: they're knocked back and can't swing yet */
     fun rodFresh() = tickNo - ourRodLandedTick <= Tune.i("follow_sword_ticks")
     private fun requestRod(why: String): Boolean {
@@ -1024,6 +1028,15 @@ object Plan {
                 if (meetTicks == 0 && phase != Phase.ENTRY) { meetTicks = 8; Extras.note("they come at the back-out (%.1f) - stop backing, stand and strafe".format(java.util.Locale.ROOT, dist)) }
             }
         }
+        if (comboCommitAsk) {
+            comboCommitAsk = false
+            if (dist < Tune.p("rod_floor") && lastOppSword) {
+                comboCommitTicks = 12; backOutTicks = 0; commitBack = 0; rushHold = 0
+                if (opener) enter("comboed, can't rod - turn and fight", p, opp)
+                else Extras.note("comboed, can't rod - turn and fight")
+            }
+        }
+        if (comboCommitTicks > 0) { comboCommitTicks--; spacingNow = false; backOutTicks = 0 }
         if (meetTicks > 0) { meetTicks--; spacingNow = false }
         // backing out: tap A / D at an angle (they have to re-aim across our delayed position), open side only if one
         // is blocked

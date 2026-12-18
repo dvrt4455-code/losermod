@@ -491,7 +491,10 @@ object Extras {
         if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !Plan.eating() && !RodState.busy() && !Mouse.isUsingProjectile()) {
             Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
             hitsInARow = 0
-            event("combo escape rod")
+            // the rod floor refuses this rod inside 6 at a facing sword; backing off slowly then ate the rest of the
+            // combo (05:54-05:55 logs). Can't rod -> turn and fight: under 3 we win the trades.
+            if (!RodState.busy() && Tune.i("escape_commit") == 1) Plan.comboCommit()
+            else event("combo escape rod")
         }
 
         // ---- their rod got us: don't walk into the follow-up. Out of their line, and rod them back as they come in
