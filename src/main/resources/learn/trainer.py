@@ -460,7 +460,7 @@ def train_part(part, matches, version, delay):
 # counting more, plus how good the position it led to was) is how good that choice was in that situation. Networks
 # learn to predict it for every option; the bot picks the best one, and explores where they're unsure.
 # Keep these identical to Tactics.kt.
-TAC_HEADS = [("move", 7), ("hit", 5), ("jump", 3), ("click", 2), ("item", 3)]
+TAC_HEADS = [("move", 10), ("hit", 5), ("jump", 3), ("click", 2), ("item", 3)]
 N_MEM = 9
 N_TAC = N_FEATURES + 24 + N_MEM
 TAC_SNAP = SNAP_COLS + ["sprint", "use"]
@@ -607,7 +607,7 @@ def tick_reward(cols):
 def hindsight_labels(cols):
     """(n, 5) actions the bot actually took, read from the recording (-1 = no label): every 3rd tick within 10 blocks,
     while it isn't flinching (knockback isn't a choice). move: 1 forward, 2 forward+left, 3 forward+right, 4 left,
-    5 right, 6 back (from its movement over the next 3 ticks relative to the opponent); jump: 0 grounded / 1 jumped;
+    5 right, 6 back, 7 back+left, 8 back+right, 9 standing (from its movement over the next 3 ticks relative to the opponent); jump: 0 grounded / 1 jumped;
     item: 1 started a cast, 0 stayed on the sword, 2 started drawing the bow. Keep the move numbering = Tactics.kt."""
     n = len(cols["tick"])
     out = np.full((n, 5), -1, dtype=float)
@@ -636,7 +636,10 @@ def hindsight_labels(cols):
     mv[fwd & right] = 3
     mv[~fwd & ~back & left] = 4
     mv[~fwd & ~back & right] = 5
-    mv[back] = 6
+    mv[back & ~left & ~right] = 6
+    mv[back & left] = 7
+    mv[back & right] = 8
+    mv[~fwd & ~back & ~left & ~right] = 9
     gr = cols["b_ground"][i] > 0.5
     jumped = gr & ((by[i + 1] - by[i] > 0.2) | (by[i + 2] - by[i] > 0.3))
     jp = np.where(gr, jumped.astype(float), -1)
@@ -1299,7 +1302,11 @@ def human_decisions(cols, delay):
     hold = (~push) & (toward >= -0.05)
     move[hold & (side > 0.05)] = 4
     move[hold & (side < -0.05)] = 5
-    move[toward < -0.05] = 6
+    move[hold & (np.abs(side) <= 0.05)] = 9
+    back = toward < -0.05
+    move[back & (np.abs(side) <= 0.05)] = 6
+    move[back & (side > 0.05)] = 7
+    move[back & (side < -0.05)] = 8
     landed = np.r_[False, np.diff(cols["b_hurt"]) > 0]
     got_hit = np.r_[False, np.diff(cols["h_hurt"]) > 0]
     hit = np.full(len(idx), -1)
@@ -1531,7 +1538,7 @@ def loss_report(matches, results):
         s_[0] += landed; s_[1] += taken
 
     fight_len = {"short (under 20 s)": [0, 0], "medium (20-45 s)": [0, 0], "long (over 45 s)": [0, 0]}
-    move_names = ["its own fighting", "pushing", "pushing+strafing left", "pushing+strafing right", "holding+strafing left", "holding+strafing right", "backing off"]
+    move_names = ["its own fighting", "pushing", "pushing+strafing left", "pushing+strafing right", "holding+strafing left", "holding+strafing right", "backing off", "backing off+left", "backing off+right", "standing still"]
     for cols, result in matches[-400:]:
         n = len(cols["tick"])
         if n < 40:

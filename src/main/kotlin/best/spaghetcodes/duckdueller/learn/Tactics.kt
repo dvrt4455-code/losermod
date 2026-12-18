@@ -28,7 +28,7 @@ import kotlin.math.sqrt
  * Every decision is written into the match recording.
  */
 object Tactics {
-    val HEADS = intArrayOf(7, 5, 3, 2, 3)
+    val HEADS = intArrayOf(10, 5, 3, 2, 3)
     private const val DECIDE_EVERY = 3
     private val rng = Random()
 
@@ -38,7 +38,7 @@ object Tactics {
 
     private var lastDecision = -100
     private var lastNotedMove = 0
-    private val MOVE_NAMES = arrayOf("own play", "push", "push+left", "push+right", "strafe left", "strafe right", "back off")
+    private val MOVE_NAMES = arrayOf("own play", "push", "push+left", "push+right", "strafe left", "strafe right", "back off", "back off+left", "back off+right", "stand still")
     private var itemDecisionTick = -100
     private var itemControlled = false
     private var resetFwdOff = 0
@@ -141,6 +141,8 @@ object Tactics {
     // ------------------------------------------------------------------ deciding
     private fun qOf(f: DoubleArray): DoubleArray? {
         if (nets.isEmpty()) return null
+        // a model from before the options changed doesn't fit: play as if there were none until the next one
+        if (nets[0](f).size != HEADS.sum()) return null
         // explore match: follow one network at random (they differ where it's unsure); otherwise their average
         if (exploreMode) return nets[rng.nextInt(nets.size)](f)
         val sum = DoubleArray(HEADS.sum())
@@ -158,7 +160,7 @@ object Tactics {
     /** melee: within 8 (all heads); else only the item head. botRod: the bot's own rod rule (the usual style). */
     private fun decide(f: DoubleArray, melee: Boolean, botRod: Boolean, dist: Double, hookOut: Boolean) {
         val q = qOf(f)
-        val pq = prior?.invoke(f)
+        val pq = prior?.invoke(f)?.takeIf { it.size == HEADS.sum() }
         val epsilon = when { nets.isEmpty() -> 0.3; exploreMode -> 0.1; else -> 0.03 }
         var off = 0
         var explored = 0
@@ -253,6 +255,9 @@ object Tactics {
             4 -> left = true
             5 -> right = true
             6 -> { back = true; left = (now / maxOf(Tune.i("back_strafe_switch"), 1)) % 2 == 0; right = !left }
+            7 -> { back = true; left = true }
+            8 -> { back = true; right = true }
+            // 9: stand still (no keys)
         }
         if (resetDelay > 0) resetDelay--
         else if (resetFwdOff > 0) { fwd = false; resetFwdOff-- }

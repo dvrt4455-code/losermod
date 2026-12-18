@@ -20,7 +20,7 @@ object Extras {
     @Volatile var hudLine = ""
     @Volatile var hudEvent = ""
     @Volatile var hudEventUntil = 0L
-    private val MOVES = arrayOf("own", "push", "push+L", "push+R", "hold+L", "hold+R", "back")
+    private val MOVES = arrayOf("own", "push", "push+L", "push+R", "hold+L", "hold+R", "back", "back+L", "back+R", "stand")
     private val HITS = arrayOf("keep", "W-tap", "S-tap", "block-hit", "long W-tap")
     private val JUMPS = arrayOf("ground", "jump in", "jump-reset")
     private val ITEMS = arrayOf("sword", "rod", "bow")
