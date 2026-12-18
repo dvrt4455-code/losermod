@@ -358,6 +358,13 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
             val farOk = true
             val clipRod = clip && farOk && plan.rodAllowed(distance) && !waitForJump && (rodSafe && !comboGoing && rhythm || closeWindow) && distance <= T.p("rod_max") && System.currentTimeMillis() >= nextClipRodAt &&
                 mc.thePlayer.hurtTime < T.i("rod_hurt_max") && !best.spaghetcodes.duckdueller.learn.Extras.rushing()
+            // the learned tactics chose the rod: no hand-written limits on it ("tac_free"), the model learns where it pays
+            if (itemChoice == 1 && T.i("tac_free") == 1 && distance >= 2.0f && !Mouse.isUsingProjectile() &&
+                !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
+                best.spaghetcodes.duckdueller.bot.features.RodState.learnedCast = true
+                useRod()
+                best.spaghetcodes.duckdueller.bot.features.RodState.learnedCast = false
+            } else
             if ((rodNow && plan.rodAllowed(distance) && (rodSafe && !comboGoing && rhythm || closeWindow) || clipRod) && !EntityUtils.entityFacingAway(mc.thePlayer, opponent()!!)) {
                 if (!Mouse.isUsingProjectile() && !best.spaghetcodes.duckdueller.bot.features.RodState.busy()) {
                     useRod()

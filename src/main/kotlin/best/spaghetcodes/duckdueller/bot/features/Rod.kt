@@ -11,6 +11,8 @@ import net.minecraft.client.Minecraft
 /** One rod at a time: a new rod waits until the last one is back on the sword (else its swap-back lands mid-cast). */
 object RodState {
     @Volatile var lastCloseNote = 0L
+    /** the learned tactics chose this cast ("tac_free"): the hand-written no-rod rules don't apply to it */
+    @Volatile var learnedCast = false
     @Volatile var busySince = 0L
     // our hook in the air: from the cast until it's had time to reach them (+ our delay) or the result is known
     @Volatile var castAt = 0L
@@ -32,7 +34,9 @@ interface Rod {
 
     fun useRod() {
         if (ThrowMatch.active || RodState.busy()) return
-        run {
+        val learned = RodState.learnedCast
+        RodState.learnedCast = false
+        if (!learned) run {
             val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent(); val p = mc_.thePlayer
             if (o != null && p != null) {
                 val d = Math.hypot(o.posX - p.posX, o.posZ - p.posZ)

@@ -269,8 +269,9 @@ object Mouse {
         val ep = rotations[1] - player.rotationPitch
         aimError = kotlin.math.sqrt((ey * ey + ep * ep).toDouble()).toFloat()
         // a bit above the original's top speed, so the gentler start/finish still gets there in time
-        var capH = maxRotH * 2.3f * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
-        var capV = maxRotV * 2.3f * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
+        val aimSpeed = best.spaghetcodes.duckdueller.learn.Tune.p("aim_speed").toFloat()
+        var capH = maxRotH * 2.3f * aimSpeed * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
+        var capV = maxRotV * 2.3f * aimSpeed * RandomUtils.randomDoubleInRange(0.82, 1.12).toFloat()
         if (!rodAiming) {
             // coming back down after the cast: a bit slower
             capH *= 0.85f
@@ -384,12 +385,12 @@ object Mouse {
 
     private fun clickGap(now: Long): Long {
         if (now >= paceUntil) { pace = 1.0 + rnd.nextGaussian() * 0.07; paceUntil = now + 600 + rnd.nextInt(900) }
-        val cps = (best.spaghetcodes.duckdueller.learn.Tune.p("cps") * pace).coerceIn(8.0, 18.0)
+        val cps = (best.spaghetcodes.duckdueller.learn.Tune.p("cps") * pace).coerceIn(6.0, 22.0)
         var ms = 1000.0 / cps * (1.0 + rnd.nextGaussian() * clickSpread)
         val r = rnd.nextDouble()
         if (r < 0.05) ms = 25.0 + rnd.nextInt(30)                    // double click
         else if (r < 0.05 + clickPause) ms += 60.0 + rnd.nextInt(80) // tiny hesitation
-        return ms.coerceIn(22.0, 240.0).toLong()
+        return ms.coerceIn(18.0, 240.0).toLong()
     }
 
     private fun clipClick() {

@@ -46,11 +46,11 @@ RESULTS = os.path.join(HERE, "results.csv")
 STATUS = os.path.join(HERE, "status.txt")
 SETTINGS = os.path.join(HERE, "settings.json")
 
-FIRST_MODEL_MATCHES = 50      # matches recorded before the first model
-RETRAIN_EVERY = 40            # new matches before training again
-TEST_GAMES = 60               # games a new part plays before it's judged
+FIRST_MODEL_MATCHES = 30      # matches recorded before the first model
+RETRAIN_EVERY = 25            # new matches before training again
+TEST_GAMES = 40               # games a new part plays before it's judged
 CONTROL_SHARE = 0.25          # share of matches always played fully hand-written, as the fixed yardstick
-KEEP_Z = 1.5                  # a new part must beat the kept setup by at least this many standard errors (about 93% sure)
+KEEP_Z = 1.0                  # a new part must beat the kept setup by at least this many standard errors (about 84% sure)
 DRIFT_GAMES = 80              # kept-setup games compared with the hand-written yardstick
 DRIFT_Z = -1.5                # kept setup this far below the yardstick: back to hand-written
 JUDGE_VERSION = 2
@@ -870,7 +870,7 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rod_dodge": (1, 0, 3, 1),              # their hook coming: 0 nothing, 1 strafe, 2 jump, 3 both
     "dodge_ticks": (5, 3, 9, 2),            # how long the dodge strafe lasts
     "escape_hits": (3, 2, 6, 1),            # rod to break their combo after this many hits in a row (6 = never)
-    "cps": (13, 11.5, 15, 0.5),             # clicking speed centre (Clip Style), a bit above the clips' 9-13
+    "cps": (13, 10, 20, 0.5),             # clicking speed centre (Clip Style), a bit above the clips' 9-13
     "rod_wait": (3, 0, 5, 1),               # ticks the rod may wait for the aim to catch up before casting
     "rod_aim_tol": (1.0, 0.6, 1.8, 0.2),    # how close the aim must be to cast (x their half-width at that range)
     "ar_close": (0.3, 0.2, 0.45, 0.05),     # anti-rush: how fast a sword rusher must be closing (blocks/tick)
@@ -994,7 +994,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "wall_slide_prio": (12, 6, 16, 2),  # comboed and the escape rod is blocked: go in and fight  # fight_dist..rod_floor at a sword facing us: commit in or leave, never linger
     "trade_rerod": (1, 0, 1, 1),  # even rod trade: rod them again as they come in
     "tac_neutral": (1, 0, 1, 1),  # learned tactics also decide outside the sword fight (opener / entry / reset)
-    "tac_move_max": (9.0, 8.0, 10.0, 0.5),  # learned movement within this distance
+    "tac_move_max": (9.0, 8.0, 14.0, 0.5),
+    "tac_free": (1, 0, 1, 1),  # learned rod choices skip the hand-written no-rod rules
+    "aim_speed": (1.0, 0.7, 2.5, 0.1),  # aim turn speed cap multiplier  # learned movement within this distance
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
@@ -1003,6 +1005,18 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rw_turned": (1, 0, 1, 1),              # they're turned away from us
     "rw_rodded_back": (0, 0, 1, 1),         # their rod just hooked us: rod straight back
 }
+
+
+# no narrow limits on what the tuning may try: every numeric range widened by half its width each side (never below 0
+# where it started at 0 or above; on/off switches untouched)
+for _k, (_d, _lo, _hi, _st) in list(TUNE_SPACE.items()):
+    if (_lo, _hi, _st) == (0, 1, 1):
+        continue
+    _w = (_hi - _lo) * 0.5
+    _nlo = _lo - _w
+    if _lo >= 0:
+        _nlo = max(0, _nlo)
+    TUNE_SPACE[_k] = (_d, round(_nlo, 3), round(_hi + _w, 3), _st)
 
 
 def tune_params(name):
@@ -1022,7 +1036,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio", "trade_rerod", "tac_neutral", "tac_move_max"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio", "trade_rerod", "tac_neutral", "tac_move_max", "tac_free", "aim_speed"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
