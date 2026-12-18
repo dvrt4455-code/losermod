@@ -582,6 +582,16 @@ def tac_features(s, t, mode, edges, mem):
     return f
 
 
+def their_rod_hits(cols):
+    """Ticks where their rod hit us. Our client never learns that another player's hook caught us (it isn't sent),
+    so: we flinch while their hook is out or they hold the rod, from beyond sword range."""
+    taken = np.r_[False, np.diff(cols["b_hurt"]) > 0]
+    d = np.sqrt((cols["h_x"] - cols["b_x"]) ** 2 + (cols["h_z"] - cols["b_z"]) ** 2)
+    rod = (cols["h_hook"] > 0) | (cols["h_item"] == 2)
+    rodp = np.r_[False, rod[:-1]]
+    return taken & (rod | rodp) & (d > 3.4)
+
+
 def tick_reward(cols):
     """Per tick: (health dealt - taken) / HP_PER_HIT, + CLEAN_BONUS per clean hit landed, - per clean hit taken,
     + ROD_BONUS when our hook catches them, - when theirs catches us."""
@@ -596,7 +606,7 @@ def tick_reward(cols):
     clean_l = landed & ~near_taken
     clean_t = taken & ~near_landed
     our_hook = np.r_[False, (cols["b_hook"][1:] == 3) & (cols["b_hook"][:-1] != 3)]
-    their_hook = np.r_[False, (cols["h_hook"][1:] == 3) & (cols["h_hook"][:-1] != 3)]
+    their_hook = their_rod_hits(cols)
     seg = cols["_seg"]
     fresh = np.r_[True, seg[1:] != seg[:-1]]   # no differences across breaks in the recording
     r = (dealt - lost) / HP_PER_HIT + CLEAN_BONUS * (clean_l.astype(float) - clean_t) + ROD_BONUS * (our_hook.astype(float) - their_hook)
@@ -1479,7 +1489,7 @@ def match_card(cols, result):
         if (landed[w] & sword[w]).any() and not taken[i:min(n, i + 30)][:max(1, int(np.argmax(landed[w])) + 3)].any():
             conv += 1
     c["hook_to_hit"] = conv
-    c["their_hooks"] = int(((cols["h_hook"][1:] == 3) & (cols["h_hook"][:-1] != 3)).sum())
+    c["their_hooks"] = int(their_rod_hits(cols).sum())
     close = (d < 3.5) & sword
     c["close_ticks"] = int(close.sum())
     c["block_ticks"] = int((close & (cols["b_block"] > 0.5)).sum()) if "b_block" in cols else 0
