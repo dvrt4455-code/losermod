@@ -292,6 +292,24 @@ object Mouse {
         pendingPitch = sp
     }
 
+    /** Off Hypixel only (the user's own server): the opponent, if our look ray hits their hitbox within the "Reach"
+     * setting but past vanilla's 3.0. Null on any hypixel address, in singleplayer-less states, or at 3.0. */
+    private fun extraReachTarget(): net.minecraft.entity.Entity? {
+        val mc = DuckDueller.mc
+        val reach = (DuckDueller.config?.reach ?: 3.0f).toDouble().coerceIn(3.0, 3.3)
+        if (reach <= 3.0) return null
+        val ip = mc.currentServerData?.serverIP?.lowercase() ?: ""
+        if (ip.contains("hypixel")) return null
+        val p = mc.thePlayer ?: return null
+        val o = DuckDueller.bot?.opponent() ?: return null
+        val eye = p.getPositionEyes(1f)
+        val look = p.getLook(1f)
+        val end = eye.addVector(look.xCoord * reach, look.yCoord * reach, look.zCoord * reach)
+        val border = o.collisionBorderSize.toDouble()
+        val hit = o.entityBoundingBox.expand(border, border, border).calculateIntercept(eye, end) ?: return null
+        return if (eye.distanceTo(hit.hitVec) <= reach) o else null
+    }
+
     fun leftClick() {
         if (best.spaghetcodes.duckdueller.bot.features.ThrowMatch.active) return
         if (DuckDueller.config?.autoClicker == false) return
@@ -303,6 +321,9 @@ object Mouse {
             KeyBinding.setKeyBindState(DuckDueller.mc.gameSettings.keyBindAttack.keyCode, true)
             if (DuckDueller.mc.objectMouseOver != null && DuckDueller.mc.objectMouseOver.entityHit != null) {
                 DuckDueller.mc.playerController.attackEntity(DuckDueller.mc.thePlayer, DuckDueller.mc.objectMouseOver.entityHit)
+            } else {
+                val target = extraReachTarget()
+                if (target != null) DuckDueller.mc.playerController.attackEntity(DuckDueller.mc.thePlayer, target)
             }
         }
     }

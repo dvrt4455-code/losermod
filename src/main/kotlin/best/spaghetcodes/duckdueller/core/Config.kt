@@ -152,6 +152,16 @@ class Config : Vigilant(File(DuckDueller.configLocation), sortingBehavior = Conf
     var learnedTactics = true
 
     @Property(
+        type = PropertyType.DECIMAL_SLIDER,
+        name = "Reach (own server only)",
+        description = "Hit range in blocks, eyes to hitbox. 3.0 = vanilla. Only used off Hypixel (never on a hypixel address).",
+        category = "Combat",
+        minF = 3.0f,
+        maxF = 3.3f,
+    )
+    var reach = 3.0f
+
+    @Property(
         type = PropertyType.SWITCH,
         name = "Learned Rod",
         description = "Decide when to rod and where to aim it the way the learned model says, once there is one.",
