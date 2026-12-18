@@ -298,8 +298,9 @@ object Mouse {
         val mc = DuckDueller.mc
         val reach = (DuckDueller.config?.reach ?: 3.0f).toDouble().coerceIn(3.0, 3.3)
         if (reach <= 3.0) return null
-        val ip = mc.currentServerData?.serverIP?.lowercase() ?: ""
-        if (ip.contains("hypixel")) return null
+        // the real Hypixel domains only (hypixel.net and its subdomains), not any name that contains the word
+        val host = (mc.currentServerData?.serverIP?.lowercase() ?: "").substringBefore(':').trimEnd('.')
+        if (host == "hypixel.net" || host.endsWith(".hypixel.net") || host == "hypixel.io" || host.endsWith(".hypixel.io")) return null
         val p = mc.thePlayer ?: return null
         val o = DuckDueller.bot?.opponent() ?: return null
         val eye = p.getPositionEyes(1f)
