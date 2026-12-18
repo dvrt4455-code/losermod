@@ -58,7 +58,13 @@ MIN_ROWS = 8000               # usable ticks needed to train aim / move
 MIN_CASTS = 40                # rod casts needed to learn when to rod
 MIN_HIT_CASTS = 60            # rod casts that hooked, needed to learn rod aim
 PARTS = ["aim", "move", "rod", "tac", "tune"]
-TRAIN_PARTS = ["tac", "tune", "aim", "tune"]  # in turn (move / rod nets are superseded by the tactics)
+# no sword-aim model any more (copying human camera moves doesn't win fights; the rod aim corrects itself every cast):
+# the test games go to the tactics and the tuning
+TRAIN_PARTS = ["tac", "tune", "tac", "tune"]
+# Settings work together: half the tuning tries change a whole group of settings at once (each a step up or down),
+# judged together, so combinations that only work together can be found - not only one setting at a time.
+JOINT_SHARE = 0.5
+JOINT_KEYS = (5, 12)  # in turn (move / rod nets are superseded by the tactics)
 HIST = 41                     # ticks of history the features look at (2 s)
 N_FEATURES = 37
 MODES = ["Classic", "OP", "Combo", "Boxing", "Sumo"]
@@ -1278,7 +1284,17 @@ def propose_tune(st):
         changed = {}
         if st["kept"]["tune"] != "none":
             last = st.get("tune_last_good")
-            if last and rs.random() < 0.4:
+            if rs.random() < JOINT_SHARE:
+                w = key_weights()
+                pool = list(TUNE_SPACE)
+                n_k = rs.randint(*JOINT_KEYS)
+                keys = []
+                while len(keys) < n_k:
+                    cand = [k for k in pool if k not in keys]
+                    # on/off switches flip less often in a group (one switch can change the whole style)
+                    keys.append(rs.choices(cand, weights=[w.get(k, 1.0) * (0.3 if TUNE_SPACE[k][1:] == (0, 1, 1) else 1.0) *
+                                                          (3.0 if k in steer else 1.0) for k in cand])[0])
+            elif last and rs.random() < 0.4:
                 keys = [last["key"]]
             else:
                 # aim the tries at where the HP is being lost (plan-stats.csv: opener / entry / fight / reset)
