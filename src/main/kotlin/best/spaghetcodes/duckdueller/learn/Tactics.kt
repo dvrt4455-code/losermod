@@ -37,6 +37,8 @@ object Tactics {
     var recordedExplore = 0; private set
 
     private var lastDecision = -100
+    private var lastNotedMove = 0
+    private val MOVE_NAMES = arrayOf("own play", "push", "push+left", "push+right", "strafe left", "strafe right", "back off")
     private var itemDecisionTick = -100
     private var itemControlled = false
     private var resetFwdOff = 0
@@ -211,13 +213,23 @@ object Tactics {
         if (dist > 14.0 || busy) { itemControlled = false; return release() }
         // the fight plan steers outside the sword fight (opener / entry / reset): its holding, spacing and timing
         // were being overridden here within 8 blocks
-        if (Plan.steering()) { itemControlled = false; return release() }
-        val melee = dist <= 8.0
+        // The neutral game (4.5-10) is where the games were lost (02:37-02:47: 77 hp taken for 8 dealt in the losses),
+        // so the tactics decide there too ("tac_neutral"). Option 0 of the movement head is still the bot's own play,
+        // so where the networks don't think another move is better the plan keeps steering.
+        if (Plan.steering() && Tune.i("tac_neutral") != 1) { itemControlled = false; return release() }
+        val melee = dist <= Tune.p("tac_move_max")
         val now = p.ticksExisted
         if (now - lastDecision >= DECIDE_EVERY) {
             lastDecision = now
             decide(f, melee, botRod, dist, self[0].hook > 0)
             itemDecisionTick = now
+            // in the debug log, so the games can be read: what the tactics took over with
+            val mv = if (melee) action[0] else 0
+            if (mv != lastNotedMove) {
+                lastNotedMove = mv
+                Extras.note("tactics: " + MOVE_NAMES[mv] + (if (recordedExplore == 1) " (trying)" else "") +
+                    " at %.1f".format(java.util.Locale.ROOT, dist))
+            }
             if (melee && action[2] == 1 && p.onGround) jumpTicks = 2 // jump in
         }
         if (!melee || action[0] == 0) return release() // the bot's own fighting has the keys
@@ -278,7 +290,7 @@ object Tactics {
     }
 
     fun stop() {
-        release(); lastDecision = -100; itemControlled = false; stickyLeft = 0
+        release(); lastDecision = -100; itemControlled = false; stickyLeft = 0; lastNotedMove = 0
         for (i in 0 until 5) recorded[i] = -1
         recordedExplore = 0
     }

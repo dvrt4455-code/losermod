@@ -68,6 +68,7 @@ object Extras {
     private var lastSelfHurt = 0
     private var rushTicks = 0
     private var rushDelay = -1
+    private var tradeRerod = 0   // ticks left to rod them again after an even rod trade
     private var hitsInARow = 0
     private val dodged = HashSet<Int>()
     private var oppHadRod = false
@@ -90,7 +91,7 @@ object Extras {
     private var lastOpenerSeen = 0L
 
     fun reset() {
-        lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0
+        lastOppHurt = 0; lastSelfHurt = 0; rushTicks = 0; rushDelay = -1; hitsInARow = 0; tradeRerod = 0
         dodged.clear(); dodgeDir = 0; dodgeTicks = 0; hudLine = ""; hudEvent = ""; airShare = 0.0
         arArmed = true; arAt = -1; arTries = 0; arHits = 0; arBaits = 0; tickNo = 0; leadMul = 1.0 + (leadMul - 1.0) * 0.7; lastCastTick = -99; latHist.clear();
         sinceSelfHit = 99; roddedTicks = 0; rodBackDone = false; meetDone = false; lastOpenerSeen = 0L; lagbacks = 0; recent.clear()
@@ -416,7 +417,7 @@ object Extras {
             // only ours if they didn't get us too: a rod trade is even, and charging in on even terms lost every one
             // of those exchanges in the logs
             val traded = sinceSelfHit <= Tune.i("trade_window") || p.hurtTime > 0 || theirHookOnUs
-            if (traded) { if (!(Tune.i("trade_follow") == 1 && p.hurtTime == 0 && Plan.followIn(dist))) event("rod trade - even, no rush") }
+            if (traded) { if (!(Tune.i("trade_follow") == 1 && p.hurtTime == 0 && Plan.followIn(dist))) { event("rod trade - even, no rush"); tradeRerod = 14 } }
             // from further out they've recovered and face us before we arrive (in the logs they hit first in half of
             // those pushes): the landed rod is free knockback, keep rodding
             else if (dist > Tune.p("rush_max_dist") && !Plan.cornered()) { if (!Plan.followIn(dist)) event("rod landed from %.1f - too far to push, keep rodding".format(java.util.Locale.ROOT, dist)) }
@@ -448,6 +449,18 @@ object Extras {
         val svx = p.posX - p.lastTickPosX; val svz = p.posZ - p.lastTickPosZ
         val closing = -((ovx - svx) * ux + (ovz - svz) * uz)          // how fast the gap shrinks, blocks/tick
         val theirLat = Math.abs(ovx * -uz + ovz * ux)                 // their sideways speed (strafing in?)
+        // ---- after an even rod trade: in the 02:37-02:47 games the next 1.5 s went 44 hp taken for 12 dealt - both
+        // knocked back, they walked in, we stood. Rod them again as they come, as soon as our flinch allows (the floor
+        // rule still applies inside useRod).
+        if (tradeRerod > 0) {
+            tradeRerod--
+            if (Tune.i("trade_rerod") == 1 && !RodState.busy() && !Plan.eating() && !Mouse.isUsingProjectile() &&
+                p.hurtTime <= Tune.i("rod_hurt_max") && dist in Tune.p("rod_floor")..9.5 && closing > 0.03) {
+                tradeRerod = 0
+                Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
+                event("rod trade - rod them as they come")
+            }
+        }
         if (dist > 9.0) arArmed = true
         // every new opener is a new exchange: the anti-rush rod is ready again
         if (Plan.openerAt != lastOpenerSeen) { lastOpenerSeen = Plan.openerAt; if (dist > 5.0) arArmed = true }

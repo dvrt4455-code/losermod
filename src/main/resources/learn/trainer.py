@@ -464,7 +464,20 @@ TAC_HEADS = [("move", 7), ("hit", 5), ("jump", 3), ("click", 2), ("item", 3)]
 N_MEM = 9
 N_TAC = N_FEATURES + 24 + N_MEM
 TAC_SNAP = SNAP_COLS + ["sprint", "use"]
-MIN_DECISIONS = 10000
+MIN_DECISIONS = 2500
+# What wins Classic (the user's list): clean hits (not traded), crits (more damage), first hits, rods that turn into
+# hits. The reward counts health dealt - taken (crits and sword hits weigh what they really do, a rod tap little),
+# plus a bonus for a clean hit and a penalty for a clean hit taken, plus a little for a landed rod / against theirs.
+HP_PER_HIT = 2.5         # health one sword hit takes, roughly: the reward's unit
+CLEAN_BONUS = 0.5        # extra for a hit with no hit back within TRADE_TICKS (and the same off for theirs)
+TRADE_TICKS = 10
+ROD_BONUS = 0.25         # our hook on them / theirs on us
+# Hindsight labels: in every recorded match (hand-written play too), what the bot actually did every 3 ticks within
+# 10 blocks - which way it moved, whether it cast, whether it jumped - is a decision with an outcome. That lets the
+# tactics learn from all the games already played, not only the ones where they were trying options.
+HINDSIGHT = True
+HINDSIGHT_W = 0.5
+HINDSIGHT_MATCHES = 800  # newest matches read for hindsight labels (training time)
 GAMMA = 0.93
 HORIZON = 30
 LOOKAHEAD = 0.5          # weight of the position a choice leads to (learned value 1.5 s later)
@@ -569,14 +582,90 @@ def tac_features(s, t, mode, edges, mem):
     return f
 
 
+def tick_reward(cols):
+    """Per tick: (health dealt - taken) / HP_PER_HIT, + CLEAN_BONUS per clean hit landed, - per clean hit taken,
+    + ROD_BONUS when our hook catches them, - when theirs catches us."""
+    n = len(cols["tick"])
+    landed = np.r_[False, np.diff(cols["h_hurt"]) > 0]
+    taken = np.r_[False, np.diff(cols["b_hurt"]) > 0]
+    dealt = np.r_[0.0, np.clip(-np.diff(cols["h_hp"]), 0, 10)] * landed
+    lost = np.r_[0.0, np.clip(-np.diff(cols["b_hp"]), 0, 10)] * taken
+    k = np.ones(2 * TRADE_TICKS + 1)
+    near_taken = np.convolve(taken.astype(float), k, "same") > 0
+    near_landed = np.convolve(landed.astype(float), k, "same") > 0
+    clean_l = landed & ~near_taken
+    clean_t = taken & ~near_landed
+    our_hook = np.r_[False, (cols["b_hook"][1:] == 3) & (cols["b_hook"][:-1] != 3)]
+    their_hook = np.r_[False, (cols["h_hook"][1:] == 3) & (cols["h_hook"][:-1] != 3)]
+    seg = cols["_seg"]
+    fresh = np.r_[True, seg[1:] != seg[:-1]]   # no differences across breaks in the recording
+    r = (dealt - lost) / HP_PER_HIT + CLEAN_BONUS * (clean_l.astype(float) - clean_t) + ROD_BONUS * (our_hook.astype(float) - their_hook)
+    r[fresh] = 0.0
+    return r
+
+
+def hindsight_labels(cols):
+    """(n, 5) actions the bot actually took, read from the recording (-1 = no label): every 3rd tick within 10 blocks,
+    while it isn't flinching (knockback isn't a choice). move: 1 forward, 2 forward+left, 3 forward+right, 4 left,
+    5 right, 6 back (from its movement over the next 3 ticks relative to the opponent); jump: 0 grounded / 1 jumped;
+    item: 1 started a cast, 0 stayed on the sword, 2 started drawing the bow. Keep the move numbering = Tactics.kt."""
+    n = len(cols["tick"])
+    out = np.full((n, 5), -1, dtype=float)
+    if n < 10:
+        return out
+    seg = cols["_seg"]
+    bx, bz, by = cols["b_x"], cols["b_z"], cols["b_y"]
+    hx, hz = cols["h_x"], cols["h_z"]
+    i = np.arange(0, n - 3, 3)
+    i = i[seg[i + 3] == seg[i]]
+    dx, dz = hx[i] - bx[i], hz[i] - bz[i]
+    d = np.sqrt(dx * dx + dz * dz)
+    ok = (d <= 10.0) & (d > 0.5) & (cols["b_hurt"][i] == 0) & (cols["b_hurt"][i + 3] == 0)
+    i, dx, dz, d = i[ok], dx[ok], dz[ok], d[ok]
+    if len(i) == 0:
+        return out
+    ux, uz = dx / d, dz / d
+    mx, mz = (bx[i + 3] - bx[i]) / 3.0, (bz[i + 3] - bz[i]) / 3.0
+    fwd_c = mx * ux + mz * uz
+    lat = mx * -uz + mz * ux          # + = to the right of the line to them
+    fwd, back = fwd_c > 0.08, fwd_c < -0.08
+    left, right = lat < -0.05, lat > 0.05
+    mv = np.full(len(i), -1)
+    mv[fwd & ~left & ~right] = 1
+    mv[fwd & left] = 2
+    mv[fwd & right] = 3
+    mv[~fwd & ~back & left] = 4
+    mv[~fwd & ~back & right] = 5
+    mv[back] = 6
+    gr = cols["b_ground"][i] > 0.5
+    jumped = gr & ((by[i + 1] - by[i] > 0.2) | (by[i + 2] - by[i] > 0.3))
+    jp = np.where(gr, jumped.astype(float), -1)
+    hk, it, use = cols["b_hook"], cols["b_item"], cols["b_use"]
+    cast = (hk[i] == 0) & ((hk[i + 1] == 1) | (hk[i + 2] == 1) | (hk[i + 3] == 1))
+    bow = (it[i] == 3) & (use[i] == 0) & ((use[i + 1] > 0) | (use[i + 2] > 0) | (use[i + 3] > 0))
+    sword = (it[i] == 1) & (hk[i] == 0) & ~cast
+    item = np.full(len(i), -1)
+    item[sword] = 0
+    item[cast] = 1
+    item[bow] = 2
+    out[i, 0] = mv
+    out[i, 2] = np.where(mv >= 0, jp, -1)
+    out[i, 4] = item
+    return out
+
+
 def build_tac(matches):
     out = []
-    for cols, result in matches:
+    first_hind = len(matches) - HINDSIGHT_MATCHES
+    for mi, (cols, result) in enumerate(matches):
         if "dmove" not in cols:
             continue
         seg = cols["_seg"]
         n = len(seg)
-        dec = np.where((cols["dmove"] >= 0) | (cols["drod"] >= 0))[0]
+        decided = (cols["dmove"] >= 0) | (cols["drod"] >= 0)
+        hind = hindsight_labels(cols) if HINDSIGHT and mi >= first_hind else None
+        use = decided | ((hind[:, 0] >= 0) | (hind[:, 4] >= 0) if hind is not None else False)
+        dec = np.where(use)[0]
         dec = dec[dec + HORIZON < n]
         dec = dec[seg[dec + HORIZON] == seg[dec]]
         if len(dec) == 0:
@@ -585,10 +674,9 @@ def build_tac(matches):
         S, T = windows(cols, dec, "b_", 0, TAC_SNAP), windows(cols, dec, "h_", 0, TAC_SNAP)
         mode = np.full(len(dec), cols["_mode"])
         f = tac_features(S, T, mode, cols["edges"][dec], mem[dec])
-        landed = np.r_[0, np.diff(cols["h_hurt"]) > 0].astype(float)   # the human got hit: we landed one
-        taken = np.r_[0, np.diff(cols["b_hurt"]) > 0].astype(float)
+        step = tick_reward(cols)
         g = GAMMA ** np.arange(HORIZON)
-        r = np.array([(g * (landed[i + 1:i + 1 + HORIZON] - taken[i + 1:i + 1 + HORIZON])).sum() for i in dec])
+        r = np.array([(g * step[i + 1:i + 1 + HORIZON]).sum() for i in dec])
         # and the whole fight: a choice shares a little in how the match ended, more the closer to the end it was
         outcome = {"bot": 1.0, "human": -1.0}.get(result, 0.0)
         r = r + FIGHT_CREDIT * outcome * np.exp(-(n - dec) / 400.0)
@@ -605,6 +693,10 @@ def build_tac(matches):
             dmove = np.where(dmove >= 0, dmove + 1, dmove)
         a = np.stack([dmove, cols["dhit"][dec], cols["djump"][dec], cols["dclick"][dec], cols["drod"][dec]], 1)
         w = np.where(cols["explore"][dec] > 0, 1.5, 1.0)  # tried options teach the most
+        if hind is not None:
+            hd = ~decided[dec]
+            a[hd] = hind[dec][hd]
+            w = np.where(hd, HINDSIGHT_W, w)
         raw = (S, T, mode, cols["edges"][dec], mem[dec])
         out.append({"f": f, "a": a, "r": r, "next": nxt, "w": w, "raw": raw, "time": cols["_mode"]})
     return out
@@ -897,6 +989,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "wall_look_dist": (2.2, 1.2, 3.2, 0.2),
     "wall_slide": (1, 0, 1, 1),  # wall behind: strafe along it to the open side
     "wall_slide_prio": (12, 6, 16, 2),  # comboed and the escape rod is blocked: go in and fight  # fight_dist..rod_floor at a sword facing us: commit in or leave, never linger
+    "trade_rerod": (1, 0, 1, 1),  # even rod trade: rod them again as they come in
+    "tac_neutral": (1, 0, 1, 1),  # learned tactics also decide outside the sword fight (opener / entry / reset)
+    "tac_move_max": (9.0, 8.0, 10.0, 0.5),  # learned movement within this distance
     "rod_fix_rate": (0.3, 0.0, 0.6, 0.1),   # how strongly each hook's measured miss shifts the next rod's aim             # clip rod: steady aim, thrown at once (1) or the old swing-and-wait aim (0)
     "rod_close_ok": (0.45, 0.3, 0.7, 0.05), # close rods land this often: no slow-down after a close miss
     "walkin_rod": (1, 0, 1, 1),             # someone walks in without us landing anything: rod them (1) or step in (0)
@@ -924,7 +1019,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio", "trade_rerod", "tac_neutral", "tac_move_max"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
@@ -1313,6 +1408,119 @@ def train_prior(matches, version, delay):
     return {"kind": "tac", "version": version, "rows": int(rows), "nets": {"prior": js}, "tests": tests}
 
 
+# ---------------------------------------------------------------- batch scorecard
+BANDS = [("<3", 0, 3), ("3-4.5", 3, 4.5), ("4.5-6.5", 4.5, 6.5), ("6.5-10", 6.5, 10), ("10+", 10, 999)]
+
+
+def match_card(cols, result):
+    """One match against what wins Classic: hits clean / traded, crits, first hit, rods and what they led to, blocking,
+    and health dealt / taken by distance."""
+    n = len(cols["tick"])
+    seg = cols["_seg"]
+    fresh = np.r_[True, seg[1:] != seg[:-1]]
+    landed = np.r_[False, np.diff(cols["h_hurt"]) > 0] & ~fresh
+    taken = np.r_[False, np.diff(cols["b_hurt"]) > 0] & ~fresh
+    dealt = np.r_[0.0, np.clip(-np.diff(cols["h_hp"]), 0, 10)] * landed
+    lost = np.r_[0.0, np.clip(-np.diff(cols["b_hp"]), 0, 10)] * taken
+    d = np.sqrt((cols["h_x"] - cols["b_x"]) ** 2 + (cols["h_z"] - cols["b_z"]) ** 2)
+    dp = np.r_[d[0], d[:-1]]
+    k = np.ones(2 * TRADE_TICKS + 1)
+    near_t = np.convolve(taken.astype(float), k, "same") > 0
+    near_l = np.convolve(landed.astype(float), k, "same") > 0
+    sword = cols["b_item"] == 1
+    air = cols["b_ground"] < 0.5
+    air_prev = np.r_[False, air[:-1]]
+    c = {"games": 1, "won": 1 if result == "bot" else 0, "lost": 1 if result == "human" else 0,
+         "hits": int(landed.sum()), "taken": int(taken.sum()),
+         "clean": int((landed & ~near_t).sum()), "clean_taken": int((taken & ~near_l).sum()),
+         "sword_hits": int((landed & sword & (dp < 4.5)).sum()),
+         "air_hits": int((landed & sword & (dp < 4.5) & (air | air_prev)).sum()),
+         "first": 0, "first_any": 0}
+    li, ti = np.where(landed)[0], np.where(taken)[0]
+    if len(li) or len(ti):
+        c["first_any"] = 1
+        c["first"] = 1 if (li[0] if len(li) else 1e9) < (ti[0] if len(ti) else 1e9) else 0
+    hk = cols["b_hook"]
+    casts = np.where((hk[1:] == 1) & (hk[:-1] == 0))[0] + 1
+    hooked = np.where((hk[1:] == 3) & (hk[:-1] != 3))[0] + 1
+    c["casts"] = int(len(casts))
+    c["hooked"] = int(len(hooked))
+    conv = 0
+    for i in hooked:
+        w = slice(i + 3, min(n, i + 30))
+        if (landed[w] & sword[w]).any() and not taken[i:min(n, i + 30)][:max(1, int(np.argmax(landed[w])) + 3)].any():
+            conv += 1
+    c["hook_to_hit"] = conv
+    c["their_hooks"] = int(((cols["h_hook"][1:] == 3) & (cols["h_hook"][:-1] != 3)).sum())
+    close = (d < 3.5) & sword
+    c["close_ticks"] = int(close.sum())
+    c["block_ticks"] = int((close & (cols["b_block"] > 0.5)).sum()) if "b_block" in cols else 0
+    for name, lo, hi in BANDS:
+        m = (dp >= lo) & (dp < hi)
+        c["dealt " + name] = float(dealt[m].sum())
+        c["lost " + name] = float(lost[m].sum())
+    return c
+
+
+def batch_report(matches, size=20):
+    """The scorecard for the newest batches of games, newest first, so a change shows up as a change in the numbers."""
+    cards = []
+    for cols, result in matches[-size * 4:]:
+        try:
+            cards.append(match_card(cols, result))
+        except Exception:
+            continue
+    if not cards:
+        return []
+    batches = [cards[max(0, len(cards) - size * (b + 1)):len(cards) - size * b] for b in range(4)]
+    batches = [b for b in batches if b]
+
+    def tot(b):
+        t = {}
+        for c in b:
+            for k, v in c.items():
+                t[k] = t.get(k, 0) + v
+        return t
+
+    def pct(a, b):
+        return f"{a / b * 100:.0f}%" if b else "-"
+
+    T = [tot(b) for b in batches]
+    rows = [
+        ("games (won-lost)", lambda t: f"{t['games']} ({t['won']}-{t['lost']})"),
+        ("win rate", lambda t: pct(t["won"], t["won"] + t["lost"])),
+        ("hits landed / taken", lambda t: f"{t['hits']} / {t['taken']}"),
+        ("clean hits (not traded) / theirs", lambda t: f"{t['clean']} / {t['clean_taken']}"),
+        ("our hits that were clean", lambda t: pct(t["clean"], t["hits"])),
+        ("first hit of the game ours", lambda t: pct(t["first"], t["first_any"])),
+        ("sword hits from the air (crit chances)", lambda t: pct(t["air_hits"], t["sword_hits"])),
+        ("rods: cast / hooked", lambda t: f"{t['casts']} / {t['hooked']} ({pct(t['hooked'], t['casts'])})"),
+        ("hooked rods -> clean sword hit", lambda t: pct(t["hook_to_hit"], t["hooked"])),
+        ("their hooks on us", lambda t: str(t["their_hooks"])),
+        ("blocking up close (share of sword ticks)", lambda t: pct(t["block_ticks"], t["close_ticks"])),
+    ] + [(f"hp dealt / taken at {name}", (lambda nm: lambda t: f"{t['dealt ' + nm]:.0f} / {t['lost ' + nm]:.0f}")(name)) for name, _, _ in BANDS]
+    lines = ["What wins Classic - newest batch of games first (" + ", ".join(f"batch {i + 1}" for i in range(len(T))) + "):"]
+    w = max(len(r[0]) for r in rows)
+    for label, f in rows:
+        lines.append(f"  {label.ljust(w)}  " + "  |  ".join(f(t).ljust(14) for t in T))
+    # what got worse from the batch before (so a bad change is visible at once)
+    if len(T) >= 2:
+        a, b = T[0], T[1]
+        warn = []
+        if b["hits"] and a["hits"] and a["clean"] / a["hits"] < b["clean"] / b["hits"] - 0.08:
+            warn.append("fewer clean hits")
+        if b["casts"] and a["casts"] and a["hooked"] / a["casts"] < b["hooked"] / b["casts"] - 0.08:
+            warn.append("rods landing less")
+        for name, _, _ in BANDS:
+            ga = a["dealt " + name] - a["lost " + name]; gb = b["dealt " + name] - b["lost " + name]
+            if ga / a["games"] < gb / b["games"] - 2:
+                warn.append(f"losing more hp at {name}")
+        if (a["won"] + a["lost"]) and (b["won"] + b["lost"]) and a["won"] / (a["won"] + a["lost"]) < b["won"] / (b["won"] + b["lost"]) - 0.15:
+            warn.append("win rate down")
+        lines.append("  worse than the batch before: " + (", ".join(warn) if warn else "nothing clear"))
+    return lines
+
+
 # ---------------------------------------------------------------- loss report
 def loss_report(matches, results):
     """report.txt: where the bot wins and loses exchanges (share of the hits that were the bot's), by situation."""
@@ -1383,6 +1591,10 @@ def loss_report(matches, results):
     for k, (n_, w, sc) in sorted(by_tag.items(), key=lambda kv: -kv[1][0]):
         if n_ >= 5:
             lines.append(f"  {k}: {n_} games, {w / n_ * 100:.0f}% won, score {sc / n_:.3f}")
+    try:
+        lines = batch_report(matches) + [""] + lines
+    except Exception as e:
+        lines.append(f"(batch report failed: {e!r})")
     try:
         lines += plan_report()
     except Exception as e:
