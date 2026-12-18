@@ -525,7 +525,8 @@ object Plan {
     fun takeRodRequest(): Boolean { val r = rodRequested; rodRequested = false; return r }
     /** inside rod_floor at someone sword-up, facing us, not flying away from our hit: no rods (they hit us from 4.5-6
      *  on our screen with our delay - the last 10 games: ~8 hp lost per 1 dealt out there, much of it holding the rod) */
-    fun floorBlock(d: Double) = d < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1 && turnedTicks == 0 && sinceOurHit > 8
+    // 02:09-02:18 games: hit mid-cast from 6.5-7 while they ran in - count where they'll be when the rod is out
+    fun floorBlock(d: Double) = d - maxOf(0.0, lastClosing) * (Ping.ticks() + 3.0) * Tune.p("rod_floor_lead") < Tune.p("rod_floor") && lastOppSword && lastClosing > -0.1 && turnedTicks == 0 && sinceOurHit > 8
     private var zoneNoteAt = -99
     private var rushHold = 0
     private var comboCommitTicks = 0
@@ -994,7 +995,11 @@ object Plan {
             // walking at us without that -> sidestep (no forward, strafe on) and let them walk into our swing.
             if (fresh && p.hurtTime == 0) {
                 if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter("rod landed", p, opp) }
-            } else if (closing > 0.05 && p.hurtTime == 0 && Tune.i("commit_fresh_only") == 0) {
+            } else if (closing > 0.05 && (p.hurtTime == 0 || Tune.i("zone_commit_hurt") == 1) && Tune.i("commit_fresh_only") == 0) {
+                if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter("in their range - commit", p, opp) }
+            } else if (closing > Tune.p("zone_back_closing") && Tune.i("commit_fresh_only") == 0) {
+                // 02:09-02:18 games: backing off at 4.5-6.5 took 27 for 13 - they close faster than we back away.
+                // Unless they're backing off themselves, go in.
                 if (tickNo - zoneNoteAt > 10) { zoneNoteAt = tickNo; enter("in their range - commit", p, opp) }
             } else if (closing > 0.05) {
                 if (rushHold == 0) Extras.note("they come at %.1f, no rod landed - sidestep, let them walk in".format(java.util.Locale.ROOT, dist))
