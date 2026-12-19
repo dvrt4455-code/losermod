@@ -81,6 +81,10 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
     var tapping = false
     private var lastHurtTime = 0
     private var jrWait = -1
+    /** being comboed up close: strafe hard both ways, block between swings, hit back when they're in range */
+    @Volatile var comboBreakTicks = 0
+    private var comboBreakSide = 1
+    fun comboBreak(ticks: Int) { comboBreakTicks = maxOf(comboBreakTicks, ticks) }
     private var jrTicks = 0
     private var hitFlipSide = 0
     private var hitFlipTicks = 0
@@ -113,7 +117,7 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                     // blockhit: in a trade (they're facing us, sword up) block right after our hit lands - halves their
                     // counter-swing. Rolled before the s-tap, since blocking slows the step back.
                     if (T.i("blockhit_on") == 1 && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
-                        RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("blockhit_rate")) {
+                        (comboBreakTicks > 0 || RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("blockhit_rate"))) {
                         Mouse.rClick(T.jit("blockhit_ms", 0.3))
                     } else if (!tapping && opp != null && !EntityUtils.entityFacingAway(mc.thePlayer, opp) &&
                         best.spaghetcodes.duckdueller.learn.Plan.canStepBack() && RandomUtils.randomDoubleInRange(0.0, 1.0) < T.p("stap_close")) {
@@ -560,6 +564,16 @@ class Classic : BotBase("/play duels_classic_duel"), Bow, Rod, MovePriority {
                 hitFlipTicks--
                 clear = false; randomStrafe = false
                 if (hitFlipSide < 0) movePriority[0] += 11 else movePriority[1] += 11
+            }
+            // combo break: strong strafe, switching side every few ticks (their aim has to chase us across our own
+            // delayed position), and no walking into the next hit unless they're in our range to hit back
+            if (comboBreakTicks > 0) {
+                comboBreakTicks--
+                val T = best.spaghetcodes.duckdueller.learn.Tune
+                if (comboBreakTicks % maxOf(T.i("cbreak_switch"), 2) == 0) comboBreakSide = -comboBreakSide
+                clear = false; randomStrafe = false
+                if (comboBreakSide < 0) movePriority[0] += 13 else movePriority[1] += 13
+                if (distance > T.p("cbreak_hitback")) best.spaghetcodes.duckdueller.learn.Plan.hold(2)
             }
 
             // their rod flying at us: step out of its line (Extras, tuned)

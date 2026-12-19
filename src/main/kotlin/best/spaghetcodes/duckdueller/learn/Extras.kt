@@ -501,6 +501,13 @@ object Extras {
         // ---- combo escape
         if (oppHit) hitsInARow = 0
         if (selfHit) hitsInARow++
+        // Being comboed (2nd hit in a row up close from a sword): break it right away - hard strafing, blocking,
+        // hit back when they're in range. Replaces "turn and fight", which averaged -2.1 hp (report 19-12 17:16).
+        if (selfHit && Tune.i("cbreak") == 1 && hitsInARow >= Tune.i("cbreak_hits") && dist < 5.0 &&
+            opp.heldItem?.unlocalizedName?.lowercase()?.contains("sword") == true) {
+            (DuckDueller.bot as? best.spaghetcodes.duckdueller.bot.bots.Classic)?.comboBreak(Tune.i("cbreak_ticks"))
+            event("comboed ($hitsInARow in a row) - strafe out, block, hit back")
+        }
         val need = Tune.i("escape_hits")
         if (need in 2..5 && hitsInARow >= need && dist in 2.5..7.0 && !Plan.eating() && !RodState.busy() && !Mouse.isUsingProjectile()) {
             Plan.forceRod(); (DuckDueller.bot as? Rod)?.useRod()
@@ -508,7 +515,7 @@ object Extras {
             // the rod floor refuses this rod inside 6 at a facing sword; backing off slowly then ate the rest of the
             // combo (05:54-05:55 logs). Can't rod -> turn and fight: under 3 we win the trades.
             if (!RodState.busy() && Tune.i("escape_commit") == 1) Plan.comboCommit()
-            else event("combo escape rod")
+            else if (RodState.busy()) event("combo escape rod")
         }
 
         // ---- their rod got us: don't walk into the follow-up. Out of their line, and rod them back as they come in

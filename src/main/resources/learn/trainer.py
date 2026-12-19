@@ -1007,9 +1007,9 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "rush_slack": (3, 0, 8, 1),
     "jump_reset": (1, 0, 1, 1),  # jump on the tick a sword hit's knockback lands: less knockback, trade back
     "jump_reset_rate": (0.85, 0.5, 1.0, 0.05),
-    "jump_reset_jitter": (1, 0, 2, 1),  # 0-N ticks late, so it isn't the exact same tick every time
+    "jump_reset_jitter": (0, 0, 2, 1),  # 0-N ticks late, so it isn't the exact same tick every time
     "hit_strafe_flip": (1, 0, 1, 1),  # flip strafe direction after a sword hit
-    "escape_commit": (1, 0, 1, 1),
+    "escape_commit": (0, 0, 1, 1),
     "wall_look": (1, 0, 1, 1),  # look further back / diagonally for walls
     "wall_look_dist": (2.2, 1.2, 3.2, 0.2),
     "wall_slide": (1, 0, 1, 1),  # wall behind: strafe along it to the open side
@@ -1019,6 +1019,11 @@ TUNE_SPACE = {  # name: (default, low, high, step)
     "tac_move_max": (9.0, 8.0, 14.0, 0.5),
     "tac_free": (1, 0, 1, 1),  # learned rod choices skip the hand-written no-rod rules
     "aim_speed": (1.0, 0.7, 2.5, 0.1),
+    "cbreak": (1, 0, 1, 1),  # comboed up close: strafe hard, block, hit back
+    "cbreak_hits": (2, 2, 4, 1),  # after this many hits in a row
+    "cbreak_ticks": (14, 6, 24, 2),  # how long
+    "cbreak_switch": (5, 3, 10, 1),  # ticks between strafe switches
+    "cbreak_hitback": (3.2, 2.6, 4.0, 0.2),  # walk in only within this (to hit back)
     "rod_push": (1, 0, 1, 1),  # rodded from range: close the gap instead of strafing on the spot
     "rod_push_min": (5.0, 4.0, 8.0, 0.5),  # only from this far
     "rod_push_after": (1, 1, 3, 1),  # after this many of their rods within 5 s
@@ -1065,7 +1070,7 @@ def tune_params(name):
 PHASE_KEYS = {
     "opener": ["rod_max", "rod_trip", "space_ticks", "meet_dist", "ping_space", "trade_window", "reach_margin", "reach_cap", "swing_dist", "opener_hold", "opener_rods", "opener_ms", "rod_rhythm_far", "rod_lead", "rod_low", "rod_wait", "rod_aim_tol",
                "juke_early", "rod_dodge", "dodge_ticks", "ar_close", "ar_window", "ar_use", "opener_dist", "opener_dist_hit",
-               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio", "trade_rerod", "tac_neutral", "tac_move_max", "tac_free", "aim_speed", "border_aware", "border_margin", "border_escape", "rod_push", "rod_push_min", "rod_push_after", "rod_push_ticks"],
+               "rod_close_ok", "walkin_rod", "entry_their_miss", "aggr_corner", "aggr_outreach", "aggr_whiff", "rush_max_dist", "press", "press_rod_ahead", "press_hp_ahead", "ground_rod_behind", "ground_hp_behind", "press_pin", "open_on", "open_margin", "init_miss_close", "init_miss_far", "init_fade_ms", "init_give", "init_step", "rod_score_fade_ms", "rod_first", "rod_first_margin", "follow_in", "follow_dist", "no_mid_rod", "hit_out", "hit_out_hits", "hit_out_ticks", "close_norod", "close_norod_dist", "bow_entry_dist", "hit_out_diag", "chase_counter", "chase_dist", "norod_top", "norod_margin", "early_reel", "poke_entry", "outreach_step", "band_all", "follow_meet", "fight_dist", "close_pitch_clamp", "trade_follow", "follow_vs_rod", "hook_wait", "miss_hold_ms", "follow_max", "enter_max", "meet_max", "crit_max", "band_low_walk", "cast_recheck", "back_tap", "out_far", "no_backpedal", "backpedal_ticks", "backpedal_closing", "dodge_on_switch", "dodge_range", "dodge_cone", "rod_fast", "miss_pause", "rod_cancel_dist", "ride_always", "open_max", "open_cap", "open_len_cap", "open_rod", "bow_endgame", "bow_end_hp", "bow_end_min", "move_flow", "mv_strafe", "mv_head", "mv_zig", "press_rods", "rod_tempo", "tempo_min", "tempo_max", "rod_floor", "crit_after_rod", "fight_crit", "crit_fight_lead", "trade_out", "out_rod", "follow_sword", "follow_sword_ticks", "bow_zig", "zone_all", "blockhit_on", "blockhit_rate", "rush_hold", "rush_hold_closing", "rush_hold_max", "commit_fresh_only", "rush_reach", "rush_slack", "jump_reset", "jump_reset_rate", "jump_reset_jitter", "hit_strafe_flip", "escape_commit", "wall_look", "wall_look_dist", "wall_slide", "wall_slide_prio", "trade_rerod", "tac_neutral", "tac_move_max", "tac_free", "aim_speed", "border_aware", "border_margin", "border_escape", "rod_push", "rod_push_min", "rod_push_after", "rod_push_ticks", "cbreak", "cbreak_hits", "cbreak_ticks", "cbreak_switch", "cbreak_hitback"],
     "entry": ["edge_push", "crit_entry", "crit_lead", "rodhit_rush", "rodhit_delay", "low_hp", "air_push", "first_hit"],
     "fight": ["wtap", "stap", "longwtap", "blockhit", "jumpreset", "back_strafe_switch", "rod_rhythm_close", "rod_close_min",
               "rod_close_closing", "rod_close_minp", "rw_after_hit", "rw_after_ticks", "rw_not_sword", "rw_turned",
@@ -1512,6 +1517,23 @@ def match_card(cols, result):
             conv += 1
     c["hook_to_hit"] = conv
     c["their_hooks"] = int(their_rod_hits(cols).sum())
+    # combos: their hits in a row without one of ours in between (a gap over 30 ticks ends it)
+    events = sorted([(i, 0) for i in li] + [(i, 1) for i in ti])
+    run, last_t, c2, c3, hp_c = 0, -999, 0, 0, 0.0
+    for i, who in events:
+        if who == 0:
+            run = 0
+            continue
+        run = run + 1 if i - last_t <= 30 else 1
+        last_t = i
+        if run == 2:
+            c2 += 1
+        if run == 3:
+            c3 += 1
+        if run >= 2:
+            hp_c += float(lost[i])
+    c["combo2"], c["combo3"], c["combo_hp"] = c2, c3, hp_c
+    c["lost_total"] = float(lost.sum())
     close = (d < 3.5) & sword
     c["close_ticks"] = int(close.sum())
     c["block_ticks"] = int((close & (cols["b_block"] > 0.5)).sum()) if "b_block" in cols else 0
@@ -1557,6 +1579,8 @@ def batch_report(matches, size=20):
         ("rods: cast / hooked", lambda t: f"{t['casts']} / {t['hooked']} ({pct(t['hooked'], t['casts'])})"),
         ("hooked rods -> clean sword hit", lambda t: pct(t["hook_to_hit"], t["hooked"])),
         ("their hooks on us", lambda t: str(t["their_hooks"])),
+        ("comboed: 2+ / 3+ hits in a row", lambda t: f"{t['combo2']} / {t['combo3']}"),
+        ("hp lost to the 2nd+ hit of combos", lambda t: f"{t['combo_hp']:.0f} ({pct(t['combo_hp'], t['lost_total'])})"),
         ("blocking up close (share of sword ticks)", lambda t: pct(t["block_ticks"], t["close_ticks"])),
     ] + [(f"hp dealt / taken at {name}", (lambda nm: lambda t: f"{t['dealt ' + nm]:.0f} / {t['lost ' + nm]:.0f}")(name)) for name, _, _ in BANDS]
     lines = ["What wins Classic - newest batch of games first (" + ", ".join(f"batch {i + 1}" for i in range(len(T))) + "):"]
