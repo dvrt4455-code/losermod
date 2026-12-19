@@ -1788,8 +1788,17 @@ def drift_check(st, results):
                           "diff": round(float(diff), 4), "time": time.strftime("%Y-%m-%d %H:%M")})
     st["kept"] = dict(NONE)
     st["kept_since"] = int(time.time())
-    st["testing"] = None
-    set_active(st["kept"])
+    # a model of another part being tested keeps its test (19:20: the reset threw away a tactics test 45 min in),
+    # restarted against plain hand-written play; a tuning test is dropped (it was a change to the setup just reset)
+    t = st["testing"]
+    if t and t["part"] != "tune":
+        t["since"] = int(time.time())
+        cand = dict(st["kept"]); cand[t["part"]] = t["name"]
+        log(f"  still testing {t['name']}, now against hand-written play")
+        set_active(st["kept"], cand)
+    else:
+        st["testing"] = None
+        set_active(st["kept"])
     save_state(st)
     return True
 
