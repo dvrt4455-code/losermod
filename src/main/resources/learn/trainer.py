@@ -1971,12 +1971,13 @@ def step(st):
             json.dump(model, fh)
         if part == "tac":
             log(f"trained {name} ({model['rows']} fight decisions, {time.time() - t0:.0f} s); testing it")
-            names = {"move": ["bot's own fighting", "push", "push+left", "push+right", "hold+left", "hold+right", "back off"],
+            names = {"move": ["bot's own fighting", "push", "push+left", "push+right", "hold+left", "hold+right", "back off",
+                              "back off+left", "back off+right", "stand still"],
                      "hit": ["keep pressing", "W-tap", "S-tap", "block-hit", "long W-tap"],
                      "jump": ["stay grounded", "jump in", "jump-reset"], "click": ["attack", "hold fire"],
                      "item": ["sword only", "rod", "bow"]}
             for hn, pr in model["prefs"].items():
-                log("  best " + hn + ": " + ", ".join(f"{names[hn][i]} {p * 100:.0f}%" for i, p in enumerate(pr)))
+                log("  best " + hn + ": " + ", ".join(f"{(names[hn][i] if i < len(names[hn]) else f'option {i}')} {p * 100:.0f}%" for i, p in enumerate(pr)))
         else:
             log(f"trained {name} (reaction delay {st['delay']} ticks, {model['rows']} ticks, {time.time() - t0:.0f} s); testing it")
         st["next_version"] = v + 1
