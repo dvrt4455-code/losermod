@@ -260,7 +260,8 @@ object Learn {
         }
     }
 
-    private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double, val params: Map<String, Double>? = null)
+    private class Part(val name: String, val nets: Map<String, Net>, val rateScale: Double, val params: Map<String, Double>? = null,
+                       val useHeads: IntArray? = null, val margin: Double = 0.0)
 
     private val parts = HashMap<String, Part?>() // loaded files by name (null = failed)
     private var keptNames = mapOf("aim" to "none", "move" to "none", "rod" to "none", "tac" to "none", "tune" to "none")
@@ -342,7 +343,7 @@ object Learn {
         tacName = if (explore) "explore" else (tac?.name ?: "none")
         val tn = tac?.nets?.entries?.filter { it.key.startsWith("n") }?.sortedBy { it.key }
             ?.map { e -> { x: DoubleArray -> e.value.run(x) } } ?: emptyList()
-        Tactics.use(tn, explore)
+        Tactics.use(tn, explore, tac?.useHeads, tac?.margin ?: 0.0)
         // what players who beat the bot did: guides which options the tactics try
         val pn = load(priorName, "prior")?.nets?.get("prior")
         Tactics.usePrior(if (pn != null) { x: DoubleArray -> pn.run(x) } else null)
@@ -371,7 +372,8 @@ object Learn {
                 val cols = o.getAsJsonArray("cols")?.let { c -> IntArray(c.size()) { c[it].asInt } }
                 nets[k] = Net(arr(o.getAsJsonArray("mean")), arr(o.getAsJsonArray("std")), layers, cols)
             }
-            val part = Part(name, nets, j.get("rate_scale")?.asDouble ?: 1.0)
+            val uh = j.getAsJsonArray("use_heads")?.let { a -> IntArray(a.size()) { a[it].asInt } }
+            val part = Part(name, nets, j.get("rate_scale")?.asDouble ?: 1.0, null, uh, j.get("margin")?.asDouble ?: 0.0)
             if (!selfTest(j, part)) {
                 ChatUtils.info("Learning: $kind model $name failed its check (features don't match), not using it")
                 null

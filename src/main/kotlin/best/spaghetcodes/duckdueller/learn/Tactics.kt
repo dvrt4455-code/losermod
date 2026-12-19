@@ -71,10 +71,17 @@ object Tactics {
     }
 
     /** The learned networks (empty = none), and whether this is an explore match. */
-    fun use(q: List<(DoubleArray) -> DoubleArray>, explore: Boolean) {
+    fun use(q: List<(DoubleArray) -> DoubleArray>, explore: Boolean, heads: IntArray? = null, margin: Double = 0.0) {
         nets = q
         exploreMode = explore
+        useHeads = heads
+        this.margin = margin
     }
+    /** which heads the model decides (a model tested in parts: the rest stays the bot's own play) */
+    private var useHeads: IntArray? = null
+    /** the networks must expect at least this much better than the bot's own choice to override it */
+    private var margin = 0.0
+    private fun headOn(hd: Int) = useHeads?.let { hd < it.size && it[hd] == 1 } ?: true
 
     fun active(): Boolean = (nets.isNotEmpty() || exploreMode) && DuckDueller.config?.learnedTactics != false &&
         DuckDueller.bot?.javaClass?.simpleName == "Classic" // classic first (its kit: sword, rod, bow)
@@ -173,12 +180,16 @@ object Tactics {
             val allowed: (Int) -> Boolean = if (hd == 4) itemOk else { _ -> true }
             // the moment's skills only matter when the tactics hold the keys (not while the bot fights its own way)
             if ((hd == 1 || hd == 2 || hd == 3) && action[0] == 0) { off += n; continue }
-            val greedy = when {
-                q != null -> bestOf(q, off, n, allowed)
+            val usual = when {
                 hd == 4 -> usualItem
                 hd == 1 -> 1 // W-tap
                 else -> 0    // move: the bot's own fighting (the usual style)
             }
+            val greedy = if (q != null && headOn(hd)) {
+                val b = bestOf(q, off, n, allowed)
+                // only where it expects clearly better than the usual choice (small gains are mostly noise)
+                if (b != usual && allowed(usual) && q[off + b] - q[off + usual] < margin) usual else b
+            } else usual
             var a = greedy
             if (hd == 0 && stickyLeft > 0) { a = stickyMove; stickyLeft--; explored = 1 }
             else if (rng.nextDouble() < epsilon) {
@@ -196,7 +207,7 @@ object Tactics {
             off += n
         }
         // no model and nothing tried on the item: the bot's own rod/bow rules stay in charge (not a choice)
-        itemControlled = q != null || recorded[4] != usualItem
+        itemControlled = (q != null && headOn(4)) || recorded[4] != usualItem
         if (!itemControlled) recorded[4] = -1
         recordedExplore = explored
     }

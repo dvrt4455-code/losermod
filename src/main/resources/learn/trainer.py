@@ -488,6 +488,11 @@ GAMMA = 0.93
 HORIZON = 30
 LOOKAHEAD = 0.5          # weight of the position a choice leads to (learned value 1.5 s later)
 FIGHT_CREDIT = 0.6       # weight of the match result (fading over ~20 s back from the end)
+# the bot only overrides its own play where the networks expect at least this much better (reward units, about a
+# third of a hit): small predicted gains are mostly noise, and following them is how a model with a few good ideas
+# ends up worse overall
+TAC_MARGIN = 0.15
+TAC_PARTS_TRY = [("movement", [1, 1, 1, 1, 0]), ("rod/sword choice", [0, 0, 0, 0, 1])]
 ENSEMBLE = 3             # networks per model: where they disagree, the bot is unsure (and explores there)
 
 
@@ -828,7 +833,8 @@ def train_tac(matches, version):
         tests.append({"s": snap(S), "t": snap(Tt), "mode": int(mode[j]), "edges": int(edges[j]), "mem": mem[j].tolist(),
                       "f": f[0].tolist(), "out": {f"n{i}": run1(n)(f)[0].astype(float).tolist() for i, n in enumerate(nets)}})
     model = {"kind": "tac", "version": version, "rows": int(rows), "val_loss": float(np.mean(losses)), "heads": TAC_HEADS,
-             "nets": {f"n{i}": js(n) for i, n in enumerate(nets)}, "prefs": prefs, "tests": tests}
+             "nets": {f"n{i}": js(n) for i, n in enumerate(nets)}, "prefs": prefs, "tests": tests,
+             "margin": TAC_MARGIN, "use_heads": [1, 1, 1, 1, 1]}
     return model, None
 
 
@@ -1886,6 +1892,11 @@ def step(st):
             st["kept_since"] = int(time.time())
         else:
             log(f"{part} {name} scored {mc:.3f} vs {mb:.3f} without it ({z:+.1f} SE): not clearly better, dropped")
+            # one part of a tactics model can be good while the rest drags it down: try its parts on their own
+            # before throwing it all away (the movement with its fighting skills, and the rod/sword choice)
+            if part == "tac" and not st["testing"].get("heads_of"):
+                st["tac_queue"] = [{"base": name, "heads": h, "label": lb} for lb, h in TAC_PARTS_TRY]
+                log(f"  next: its parts on their own ({', '.join(lb for lb, _ in TAC_PARTS_TRY)})")
         st["testing"] = None
         set_active(st["kept"])
         save_state(st)
@@ -1966,6 +1977,27 @@ def step(st):
             continue
         v = st["next_version"]
         t0 = time.time()
+        if part == "tac" and st.get("tac_queue"):
+            q = st["tac_queue"].pop(0)
+            try:
+                with open(os.path.join(MODELS, q["base"] + ".json")) as fh:
+                    m = json.load(fh)
+                m["use_heads"] = q["heads"]
+                name = f"tac-v{v}"
+                with open(os.path.join(MODELS, name + ".json"), "w") as fh:
+                    json.dump(m, fh)
+                log(f"testing only the {q['label']} of {q['base']} (as {name})")
+                st["next_version"] = v + 1
+                st["next_part"] = (TRAIN_PARTS.index(part) + 1) % len(TRAIN_PARTS)
+                st["trained_at_matches"] = n
+                st["testing"] = {"part": part, "name": name, "since": int(time.time()), "heads_of": q["base"]}
+                save_state(st)
+                cand = dict(st["kept"]); cand[part] = name
+                set_active(st["kept"], cand)
+                status(f"Testing the {q['label']} of {q['base']} ({name}): 0/{TEST_GAMES} games. Kept: {tag(st['kept'])}.")
+                return
+            except Exception as e:
+                log(f"  couldn't make the part model: {e!r}")
         if part == "tac":
             model, why = train_tac(matches, v)
         else:
