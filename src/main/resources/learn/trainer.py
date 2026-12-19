@@ -2022,7 +2022,16 @@ def main():
         test = dict(st["kept"]); test[st["testing"]["part"]] = st["testing"]["name"]
     set_active(st["kept"], test)
     once = "--once" in sys.argv
+    # a new mod version installs a new trainer.py while this one keeps running the old code (17:19: the old code kept
+    # crashing for hours after the fix was installed): restart ourselves when any of our .py files change
+    def stamp():
+        return sorted((f, os.path.getmtime(f)) for f in glob.glob(os.path.join(HERE, "*.py")))
+    started = stamp()
     while True:
+        if stamp() != started:
+            log("a new trainer version was installed - restarting to use it")
+            lock.close()
+            os.execv(sys.executable, [sys.executable] + sys.argv)
         try:
             step(st)
         except Exception as e:  # keep going: a bad file shouldn't stop the learning
