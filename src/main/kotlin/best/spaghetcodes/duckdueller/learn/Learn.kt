@@ -332,7 +332,7 @@ object Learn {
             r < controlShare -> NONE
             // trying fight options out, to learn what works (judged separately: never counts for or against a model)
             r < controlShare + exploreShare -> { explore = true; keptNames }
-            t != null && rng.nextBoolean() -> t
+            t != null && rng.nextDouble() < 0.6 -> t
             else -> keptNames
         }
         aim = load(useNames["aim"]!!, "aim")

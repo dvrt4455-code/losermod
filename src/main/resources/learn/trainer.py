@@ -49,7 +49,12 @@ SETTINGS = os.path.join(HERE, "settings.json")
 FIRST_MODEL_MATCHES = 30      # matches recorded before the first model
 RETRAIN_EVERY = 25            # new matches before training again
 TEST_GAMES = 40               # games a new part plays before it's judged
-CONTROL_SHARE = 0.25          # share of matches always played fully hand-written, as the fixed yardstick
+# A test used to get only ~23% of the games (25% hand-written yardstick, 30% exploring, the rest split in half), so
+# 40 test games took ~170 games (20-12-19). Now: smaller yardstick and exploring shares, and the test gets 60% of the
+# rest - 40 test games in ~95.
+EARLY_GAMES = 20
+EARLY_DROP_Z = -2.0
+CONTROL_SHARE = 0.15          # share of matches always played fully hand-written, as the fixed yardstick
 KEEP_Z = 1.0                  # a new part must beat the kept setup by at least this many standard errors (about 84% sure)
 DRIFT_GAMES = 80              # kept-setup games compared with the hand-written yardstick
 DRIFT_Z = -1.5                # kept setup this far below the yardstick: back to hand-written
@@ -229,7 +234,7 @@ def explore_share():
     """settings.json "explore_share": the share of matches where the tactics try options out (to learn what works)."""
     try:
         with open(SETTINGS) as fh:
-            return float(json.load(fh).get("explore_share", 0.3))
+            return min(float(json.load(fh).get("explore_share", 0.15)), 0.15)
     except (OSError, ValueError):
         return 0.3
 
@@ -1845,7 +1850,11 @@ def step(st):
         c = [game_score(r) for r in results if r["model"] == tag(cand) and r["time"] >= since]
         b = [game_score(r) for r in results if r["model"] == tag(st["kept"]) and r["time"] >= since]
         ctl = [game_score(r) for r in results if r["model"] == tag(NONE) and r["time"] >= since]
-        if len(c) < TEST_GAMES or len(b) < TEST_GAMES * 2 // 3:
+        # stop early when it's already clearly losing: no point playing out a bad setup (it costs games and time)
+        early_drop = len(c) >= EARLY_GAMES and len(b) >= EARLY_GAMES and compare(c, b)[1] <= EARLY_DROP_Z
+        if early_drop:
+            log(f"{part} {name} is clearly losing after {len(c)} games: stopping its test early")
+        if not early_drop and (len(c) < TEST_GAMES or len(b) < TEST_GAMES * 2 // 3):
             status(f"Testing {part} model {name}: {len(c)}/{TEST_GAMES} games with it, {len(b)} without it in the same time. Kept: {tag(st['kept'])}.")
             return
         mc, mb = float(np.mean(c)), float(np.mean(b))
