@@ -230,6 +230,15 @@ def match_weights(cols, result, idx):
     return base * np.exp(0.25 * np.clip(trade[idx], -4, 4))
 
 
+def human_tol():
+    """settings.json "human_tol": how much less human-looking a winning change may be and still be kept."""
+    try:
+        with open(os.path.join(HERE, "settings.json")) as fh:
+            return float(json.load(fh).get("human_tol", hn_.HUMAN_TOL))
+    except Exception:
+        return hn_.HUMAN_TOL
+
+
 def explore_share():
     """settings.json "explore_share": the share of matches where the tactics try options out (to learn what works)."""
     try:
@@ -1915,7 +1924,7 @@ def step(st):
             hb = hn_.scores_for(hd, ref, tag(st["kept"]), since)
             if len(hc) >= hn_.MIN_HUMAN and len(hb) >= hn_.MIN_HUMAN:
                 hc_mean, hb_mean = float(np.mean(hc)), float(np.mean(hb))
-                if keep and hc_mean < hb_mean - hn_.HUMAN_TOL:
+                if keep and hc_mean < hb_mean - human_tol():
                     keep = False
                     log(f"{part} {name} wins more but looks less human ({hc_mean:.2f} vs {hb_mean:.2f}): not keeping it")
         except Exception as e:

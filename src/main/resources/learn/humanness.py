@@ -14,7 +14,8 @@ import time
 
 import numpy as np
 
-HUMAN_TOL = 0.03       # a candidate may look at most this much less human than the kept setup
+HUMAN_TOL = 0.10       # a candidate may look at most this much less human than the kept setup (was 0.03: the user
+                       # set the bar low on 21-12, it was refusing changes that won; settings.json "human_tol" overrides)
 MIN_HUMAN = 15         # recordings per side needed before human-likeness counts in the judge
 HUMAN_NAMES = {
     "yaw_q50": ("usual turn speed", "deg/tick"), "yaw_q90": ("fast turns", "deg/tick"),
