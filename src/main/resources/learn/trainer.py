@@ -1337,10 +1337,13 @@ def propose_tune(st):
             steer.update({"rod_wait": 1, "rod_aim_tol": -1, "rod_lead": 0, "rod_low": 0})
     except Exception:
         pass
+    # With nothing kept it used to propose the plain starting timings every time - the same test 5 times in a row
+    # (tune-v118/121/124/127/130, lost each time). Once that's been tried, change things from there instead.
+    vary = st["kept"]["tune"] != "none" or json.dumps(dict(kept), sort_keys=True) in tried
     for _ in range(200):
         p = dict(kept)
         changed = {}
-        if st["kept"]["tune"] != "none":
+        if vary:
             last = st.get("tune_last_good")
             if rs.random() < JOINT_SHARE:
                 w = key_weights()
@@ -1372,7 +1375,7 @@ def propose_tune(st):
             if not changed:
                 continue
         sig = json.dumps(p, sort_keys=True)
-        if sig in tried and st["kept"]["tune"] != "none":
+        if sig in tried and vary:
             continue
         st["tune_tried"].append(sig)
         return p, changed
