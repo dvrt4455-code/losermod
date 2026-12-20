@@ -476,6 +476,11 @@ N_MEM = 9
 N_TAC = N_FEATURES + 24 + N_MEM
 TAC_SNAP = SNAP_COLS + ["sprint", "use"]
 MIN_DECISIONS = 2500
+# Offline check: the newest 15% of matches are held out of training, and a model only goes to a live test if, there,
+# following its overrides scored better than not following them. Every tactics model tested live 19-20.12 lost
+# (38%, 12%, -1.8 SE...): this weeds those out without spending ~40 games on each.
+OFFLINE_HOLD = 0.15
+OFFLINE_MIN_EST = 0.02
 # What wins Classic (the user's list): clean hits (not traded), crits (more damage), first hits, rods that turn into
 # hits. The reward counts health dealt - taken (crits and sword hits weigh what they really do, a rod tap little),
 # plus a bonus for a clean hit and a penalty for a clean hit taken, plus a little for a landed rod / against theirs.
@@ -800,7 +805,10 @@ def train_tac(matches, version):
         return best
 
     rs = np.random.RandomState(version)
-    picks = [rs.randint(0, len(data), len(data)) for _ in range(ENSEMBLE)]  # each net sees its own resample
+    # the newest matches are kept out of training: they're the offline check below
+    n_hold = int(len(data) * OFFLINE_HOLD) if len(data) >= 50 else 0
+    n_tr = len(data) - n_hold
+    picks = [rs.randint(0, n_tr, n_tr) for _ in range(ENSEMBLE)]  # each net sees its own resample
     nets = [make_net(version * 10 + i) for i in range(ENSEMBLE)]
     targets = [d["r"] for d in data]
     losses = [fit(nets[i], picks[i], targets, 200) for i in range(ENSEMBLE)]
@@ -827,6 +835,7 @@ def train_tac(matches, version):
     for hi, (hn, k) in enumerate(TAC_HEADS):
         best_a = q[:, offs[hi]:offs[hi + 1]].argmax(1)
         prefs[hn] = [round(float((best_a == a).mean()), 3) for a in range(k)]
+    offline = offline_check(data[n_tr:], lambda f: np.mean([run1(n)(f) for n in nets], 0), offs) if n_hold else None
     tests = []
     for _ in range(6):
         d = random.choice(data)
@@ -839,8 +848,41 @@ def train_tac(matches, version):
                       "f": f[0].tolist(), "out": {f"n{i}": run1(n)(f)[0].astype(float).tolist() for i, n in enumerate(nets)}})
     model = {"kind": "tac", "version": version, "rows": int(rows), "val_loss": float(np.mean(losses)), "heads": TAC_HEADS,
              "nets": {f"n{i}": js(n) for i, n in enumerate(nets)}, "prefs": prefs, "tests": tests,
-             "margin": TAC_MARGIN, "use_heads": [1, 1, 1, 1, 1]}
+             "margin": TAC_MARGIN, "use_heads": [1, 1, 1, 1, 1], "offline": offline}
     return model, None
+
+
+def offline_check(hold, qf, offs):
+    """Before spending ~40 live games on a model: on matches it never trained on, in the moments where it would
+    override the bot's own choice (by more than the margin), did what was actually done score better when it happened
+    to match the model's choice than when it didn't? Returns {"est", "n_follow", "n_other", "heads": {...}}."""
+    out = {"heads": {}}
+    tot_a, tot_b = [], []
+    for hi, (hn, k) in enumerate(TAC_HEADS):
+        if hn not in ("move", "item"):
+            continue
+        A, B = [], []
+        for d in hold:
+            if len(d["f"]) == 0:
+                continue
+            q = qf(d["f"])[:, offs[hi]:offs[hi + 1]]
+            best = q.argmax(1)
+            usual = 0
+            gain = q[np.arange(len(q)), best] - q[:, usual]
+            over = (best != usual) & (gain >= TAC_MARGIN)
+            la = d["a"][:, hi]
+            ok = over & (la >= 0)
+            A.append(d["r"][ok & (la == best)])
+            B.append(d["r"][ok & (la != best)])
+        A = np.concatenate(A) if A else np.zeros(0)
+        B = np.concatenate(B) if B else np.zeros(0)
+        if len(A) >= 30 and len(B) >= 30:
+            out["heads"][hn] = {"est": round(float(A.mean() - B.mean()), 3), "n_follow": int(len(A)), "n_other": int(len(B))}
+            tot_a.append(A); tot_b.append(B)
+    if tot_a:
+        A, B = np.concatenate(tot_a), np.concatenate(tot_b)
+        out.update(est=round(float(A.mean() - B.mean()), 3), n_follow=int(len(A)), n_other=int(len(B)))
+    return out
 
 
 # ---------------------------------------------------------------- fine timing (tuned by trying)
@@ -2043,6 +2085,19 @@ def step(st):
         os.makedirs(MODELS, exist_ok=True)
         with open(os.path.join(MODELS, name + ".json"), "w") as fh:
             json.dump(model, fh)
+        off = model.get("offline") if part == "tac" else None
+        if off is not None:
+            hs = ", ".join(f"{h} {v['est']:+.2f} ({v['n_follow']}/{v['n_other']})" for h, v in off.get("heads", {}).items())
+            if "est" not in off or off["est"] < OFFLINE_MIN_EST:
+                log(f"trained {name}: offline check on unseen games says following it scores "
+                    f"{off.get('est', float('nan')):+.2f} ({hs or 'too few moments'}) - not worth live games, skipping it")
+                st["next_version"] = v + 1
+                st["next_part"] = (TRAIN_PARTS.index(part) + 1) % len(TRAIN_PARTS)
+                st["trained_at_matches"] = n
+                save_state(st)
+                status(f"{name} failed the offline check; waiting for more games. Using: {tag(st['kept'])}.")
+                return
+            log(f"  offline check: following it scores {off['est']:+.2f} on unseen games ({hs})")
         if part == "tac":
             log(f"trained {name} ({model['rows']} fight decisions, {time.time() - t0:.0f} s); testing it")
             names = {"move": ["bot's own fighting", "push", "push+left", "push+right", "hold+left", "hold+right", "back off",
