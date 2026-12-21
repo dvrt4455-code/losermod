@@ -424,7 +424,7 @@ object Plan {
     /** "orig_approach": the original bot's approach - outside the sword fight, against a sword, always walk in (no
      * holding, spacing or backing off) and rod only at its two distances. Everything from contact on is unchanged. */
     fun origApproach() = Tune.i("orig_approach") == 1 && phase != Phase.FIGHT && lastOppSword
-    fun origRodBand(d: Double) = d in Tune.p("orig_rod_lo")..Tune.p("orig_rod_hi") || d in 8.8..9.8
+    fun origRodBand(d: Double) = Tune.i("orig_rod_bands") == 0 || d in Tune.p("orig_rod_lo")..Tune.p("orig_rod_hi") || d in 8.8..9.8
     fun holdOff(dist: Float) = !origApproach() && ((rushHold > 0 && dist >= 4.0f) || !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
         dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
