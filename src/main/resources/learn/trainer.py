@@ -54,6 +54,7 @@ TEST_GAMES = 40               # games a new part plays before it's judged
 # rest - 40 test games in ~95.
 EARLY_GAMES = 20
 EARLY_DROP_Z = -2.0
+EARLY_KEEP_Z = 2.3   # a clear winner is judged early too (a stricter bar than at 40 games: fewer games, more luck)
 CONTROL_SHARE = 0.15          # share of matches always played fully hand-written, as the fixed yardstick
 KEEP_Z = 1.0                  # a new part must beat the kept setup by at least this many standard errors (about 84% sure)
 DRIFT_GAMES = 80              # kept-setup games compared with the hand-written yardstick
@@ -1922,9 +1923,12 @@ def step(st):
         b = [game_score(r) for r in results if r["model"] == tag(st["kept"]) and r["time"] >= since]
         ctl = [game_score(r) for r in results if r["model"] == tag(NONE) and r["time"] >= since]
         # stop early when it's already clearly losing: no point playing out a bad setup (it costs games and time)
-        early_drop = len(c) >= EARLY_GAMES and len(b) >= EARLY_GAMES and compare(c, b)[1] <= EARLY_DROP_Z
-        if early_drop:
+        ez = compare(c, b)[1] if len(c) >= EARLY_GAMES and len(b) >= EARLY_GAMES else 0.0
+        early_drop = ez <= EARLY_DROP_Z or ez >= EARLY_KEEP_Z
+        if ez <= EARLY_DROP_Z:
             log(f"{part} {name} is clearly losing after {len(c)} games: stopping its test early")
+        elif ez >= EARLY_KEEP_Z:
+            log(f"{part} {name} is clearly winning after {len(c)} games: judging it early")
         if not early_drop and (len(c) < TEST_GAMES or len(b) < TEST_GAMES * 2 // 3):
             status(f"Testing {part} model {name}: {len(c)}/{TEST_GAMES} games with it, {len(b)} without it in the same time. Kept: {tag(st['kept'])}.")
             return
