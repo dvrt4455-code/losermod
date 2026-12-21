@@ -421,8 +421,12 @@ object Plan {
      *  rod got us or while meeting a rush (Extras asks for it with hold()). */
     /** our hook is still in the air: don't walk in on a rod that may miss (strafe/hold until we know) */
     fun hookWait() = Tune.i("hook_wait") == 1 && (phase == Phase.OPENER || phase == Phase.RESET) && RodState.inFlight()
-    fun holdOff(dist: Float) = (rushHold > 0 && dist >= 4.0f) || !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
-        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0)))
+    /** "orig_approach": the original bot's approach - outside the sword fight, against a sword, always walk in (no
+     * holding, spacing or backing off) and rod only at its two distances. Everything from contact on is unchanged. */
+    fun origApproach() = Tune.i("orig_approach") == 1 && phase != Phase.FIGHT && lastOppSword
+    fun origRodBand(d: Double) = d in Tune.p("orig_rod_lo")..Tune.p("orig_rod_hi") || d in 8.8..9.8
+    fun holdOff(dist: Float) = !origApproach() && ((rushHold > 0 && dist >= 4.0f) || !following() && (hookWait() || (holdTicks > 0 && dist >= 2.8f) || phase == Phase.OPENER && dist >= 3.6f && !edgeBehindUs &&
+        dist < (if (stance == "press") pressDist() else holdDist() + (if (mode == "careful") 1.0 else 0.0) + (if (style == "rusher") 0.5 else 0.0))))
     /** pressing: walk them down to just outside their reach (rods keep going), never into sword range without an opening */
     private fun pressDist() = maxOf(noRodTop() + 0.2, danger() + 0.4, 4.6)
     /** hold (default) / press (ahead) / give (behind): how it moves when nothing has opened up */
@@ -495,7 +499,7 @@ object Plan {
     /** opener spacing: they walk in before anything opened up -> give ground (diagonally, rodding) to keep them at
      *  rod range, for up to ~1.2 s. Never mid-exchange (backing off under a combo only ate hits, per the logs). */
     @Suppress("UNUSED_PARAMETER")
-    fun backOff(dist: Float) = spacingNow
+    fun backOff(dist: Float) = spacingNow && !origApproach()
     /** no rods while committing to the entry or while eating - otherwise the clip rhythm keeps going */
     fun rodAllowed(dist: Float = 0f) = (phase != Phase.ENTRY || dist >= maxOf(5.5, danger() + 0.5)) && !eating() &&
         // walking a landed rod in: the next rod comes at ~4 (requested on arrival). From further out (a big rod from

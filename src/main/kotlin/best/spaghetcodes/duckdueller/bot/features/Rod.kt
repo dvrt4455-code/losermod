@@ -36,6 +36,13 @@ interface Rod {
         if (ThrowMatch.active || RodState.busy()) return
         val learned = RodState.learnedCast
         RodState.learnedCast = false
+        // original-style approach: on the way in, rods only at the original's distances (5.7-6.5 / 9-9.5)
+        run {
+            val p = best.spaghetcodes.duckdueller.DuckDueller.mc.thePlayer ?: return@run
+            val o = (best.spaghetcodes.duckdueller.DuckDueller.bot as? best.spaghetcodes.duckdueller.bot.bots.Classic)?.opponent() ?: return@run
+            if (best.spaghetcodes.duckdueller.learn.Plan.origApproach() &&
+                !best.spaghetcodes.duckdueller.learn.Plan.origRodBand(p.getDistanceToEntity(o).toDouble())) return
+        }
         if (!learned) run {
             val o = best.spaghetcodes.duckdueller.DuckDueller.bot?.opponent(); val p = mc_.thePlayer
             if (o != null && p != null) {
