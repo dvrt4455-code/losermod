@@ -179,15 +179,58 @@ object Mouse {
         return _runningAway
     }
 
+    // ---- human click rhythm: a burst speed that drifts between min and max CPS, gaps scattered around it
+    // (bell-shaped, not flat), now and then a slightly long gap (finger lift) or a quick double
+    private var nextClickGap = 80L
+    private var burstCps = 12.0
+    private var burstLeft = 0
+    private val gaussRng = java.util.Random()
+    private fun humanClickGap(): Long {
+        val minCPS = (DuckDueller.config?.minCPS ?: 10).toDouble()
+        val maxCPS = (DuckDueller.config?.maxCPS ?: 14).toDouble().coerceAtLeast(minCPS)
+        if (burstLeft <= 0) {
+            burstLeft = RandomUtils.randomIntInRange(4, 12)
+            val target = RandomUtils.randomDoubleInRange(minCPS, maxCPS)
+            burstCps = (burstCps * 0.4 + target * 0.6).coerceIn(minCPS, maxCPS)
+        }
+        burstLeft--
+        val mean = 1000.0 / burstCps
+        var gap = mean + gaussRng.nextGaussian().coerceIn(-2.5, 2.5) * mean * 0.18
+        val r = Math.random()
+        if (r < 0.04) gap *= RandomUtils.randomDoubleInRange(1.4, 1.9)
+        else if (r < 0.07) gap *= RandomUtils.randomDoubleInRange(0.6, 0.75)
+        return gap.coerceIn(1000.0 / (maxCPS + 4.0), 260.0).toLong()
+    }
+
+    // ---- human aim: the crosshair rests on a spot on their body that wanders slowly (not dead centre, not
+    // shaking every tick), gets there with an eased step that varies, sometimes a little past on big turns
+    private var aimOffYaw = 0.0
+    private var aimOffPitch = 0.0
+    private var aimOffTgtYaw = 0.0
+    private var aimOffTgtPitch = 0.0
+    private var aimOffTicks = 0
+    private var lastAimYaw = 0f
+    private var lastAimPitch = 0f
+    private fun wanderOffset(lookRand: Double, dist: Float) {
+        if (aimOffTicks-- <= 0) {
+            aimOffTicks = RandomUtils.randomIntInRange(6, 18)
+            // about +-1.4 deg at 3 blocks (stays on the hitbox), smaller further out
+            val w = (1.4 * (3.0 / dist.coerceAtLeast(2.5f))).coerceIn(0.25, 1.6) + lookRand
+            aimOffTgtYaw = RandomUtils.randomDoubleInRange(-w, w)
+            aimOffTgtPitch = RandomUtils.randomDoubleInRange(-w * 0.4, w * 1.2)
+        }
+        aimOffYaw += (aimOffTgtYaw - aimOffYaw) * 0.18
+        aimOffPitch += (aimOffTgtPitch - aimOffPitch) * 0.18
+    }
+
     private fun leftACFunc() {
         if (DuckDueller.bot?.toggled() == true && leftAC) {
             if (!DuckDueller.mc.thePlayer.isUsingItem) {
-                val minCPS = DuckDueller.config?.minCPS ?: 10
-                val maxCPS = DuckDueller.config?.maxCPS ?: 14
-
-                if (System.currentTimeMillis() >= lastLeftClick + (1000 / RandomUtils.randomIntInRange(minCPS, maxCPS))) {
+                val now = System.currentTimeMillis()
+                if (now >= lastLeftClick + nextClickGap) {
                     leftClick()
-                    lastLeftClick = System.currentTimeMillis()
+                    lastLeftClick = now
+                    nextClickGap = humanClickGap()
                 }
             }
         }
@@ -244,10 +287,20 @@ object Mouse {
                 }
 
                 val lookRand = (DuckDueller.config?.lookRand ?: 0).toDouble()
-                var dyaw = ((rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
-                var dpitch = ((rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
+                val distNow = EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)
+                val humanAim = !_runningAway && !_usingPotion && !_usingProjectile
+                var dyaw: Float
+                var dpitch: Float
+                if (humanAim) {
+                    wanderOffset(lookRand, distNow)
+                    dyaw = (MathHelper.wrapAngleTo180_float(rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) + aimOffYaw).toFloat()
+                    dpitch = ((rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) + aimOffPitch).toFloat()
+                } else {
+                    dyaw = ((rotations[0] - DuckDueller.mc.thePlayer.rotationYaw) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
+                    dpitch = ((rotations[1] - DuckDueller.mc.thePlayer.rotationPitch) + RandomUtils.randomDoubleInRange(-lookRand, lookRand)).toFloat()
+                }
 
-                val factor = when (EntityUtils.getDistanceNoY(DuckDueller.mc.thePlayer, DuckDueller.bot?.opponent()!!)) {
+                val factor = when (distNow) {
                     in 0f..10f -> 1.0f
                     in 10f..20f -> 0.6f
                     in 20f..30f -> 0.4f
@@ -270,6 +323,23 @@ object Mouse {
                 lastStepYaw = 0f
                 lastStepPitch = 0f
 
+                if (humanAim) {
+                    // eased: a varying share of what's left, big turns sometimes slightly past the spot,
+                    // and no sudden jump in turn speed from one tick to the next
+                    val big = abs(dyaw) > 12f
+                    val share = if (big && Math.random() < 0.3) RandomUtils.randomDoubleInRange(1.02, 1.12)
+                                else RandomUtils.randomDoubleInRange(0.55, 0.85)
+                    dyaw *= share.toFloat()
+                    dpitch *= RandomUtils.randomDoubleInRange(0.5, 0.8).toFloat()
+                    val accH = abs(lastAimYaw) + maxRotH * 0.7f
+                    val accV = abs(lastAimPitch) + maxRotV * 0.7f
+                    if (abs(dyaw) > accH) dyaw = kotlin.math.sign(dyaw) * accH
+                    if (abs(dpitch) > accV) dpitch = kotlin.math.sign(dpitch) * accV
+                    // tiny corrections a hand wouldn't make are skipped half the time
+                    if (abs(dyaw) < 0.08f && Math.random() < 0.5) dyaw = 0f
+                    if (abs(dpitch) < 0.06f && Math.random() < 0.5) dpitch = 0f
+                }
+
                 if (abs(dyaw) > maxRotH) {
                     dyaw = if (dyaw > 0) {
                         maxRotH
@@ -286,8 +356,10 @@ object Mouse {
                     }
                 }
 
-                DuckDueller.mc.thePlayer.rotationYaw += dyaw
-                DuckDueller.mc.thePlayer.rotationPitch += dpitch
+                lastAimYaw = dyaw
+                lastAimPitch = dpitch
+                // through the same call real mouse movement uses
+                DuckDueller.mc.thePlayer.setAngles(dyaw / 0.15f, -dpitch / 0.15f)
             }
         }
     }
