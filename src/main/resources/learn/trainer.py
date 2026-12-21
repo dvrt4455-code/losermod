@@ -69,6 +69,7 @@ TRAIN_PARTS = ["tac", "tune", "tac", "tune"]
 # Settings work together: half the tuning tries change a whole group of settings at once (each a step up or down),
 # judged together, so combinations that only work together can be found - not only one setting at a time.
 JOINT_SHARE = 0.5
+FORCED_TESTS = [("anti-combo off", {"cbreak": 0, "jump_reset_jitter": 1, "escape_commit": 1})]
 JOINT_KEYS = (5, 12)  # in turn (move / rod nets are superseded by the tactics)
 HIST = 41                     # ticks of history the features look at (2 s)
 N_FEATURES = 37
@@ -1349,6 +1350,22 @@ def propose_tune(st):
     # With nothing kept it used to propose the plain starting timings every time - the same test 5 times in a row
     # (tune-v118/121/124/127/130, lost each time). Once that's been tried, change things from there instead.
     vary = st["kept"]["tune"] != "none" or json.dumps(dict(kept), sort_keys=True) in tried
+    # questions that need a straight answer first (each asked once): plain hand-written play fell from 59% to ~45%
+    # after the anti-combo build (20-12 19:26) - does the anti-combo change help or hurt?
+    done = st.setdefault("forced_done", [])
+    for fname, ch in FORCED_TESTS:
+        if fname in done:
+            continue
+        done.append(fname)
+        p = dict(kept)
+        changed = {}
+        for k, val in ch.items():
+            if k in p and p[k] != val:
+                changed[k] = (p[k], val)
+                p[k] = val
+        if changed:
+            st["tune_tried"].append(json.dumps(p, sort_keys=True))
+            return p, changed
     for _ in range(200):
         p = dict(kept)
         changed = {}
