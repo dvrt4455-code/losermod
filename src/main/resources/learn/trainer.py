@@ -1349,7 +1349,7 @@ def propose_tune(st):
         pass
     # With nothing kept it used to propose the plain starting timings every time - the same test 5 times in a row
     # (tune-v118/121/124/127/130, lost each time). Once that's been tried, change things from there instead.
-    vary = st["kept"]["tune"] != "none" or json.dumps(dict(kept), sort_keys=True) in tried
+    vary = st["kept"]["tune"] != "none" or len(tried) > 0
     # questions that need a straight answer first (each asked once): plain hand-written play fell from 59% to ~45%
     # after the anti-combo build (20-12 19:26) - does the anti-combo change help or hurt?
     done = st.setdefault("forced_done", [])
